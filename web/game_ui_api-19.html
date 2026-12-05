@@ -1,0 +1,2332 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>二重反転型RPG — HUD</title>
+
+<!-- PWA対応：ホーム画面に追加した際にアプリらしく振る舞うための設定 -->
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#12141f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="反転RPG">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="icon" href="./icon-192.png">
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+  :root{
+    /* 通常時トークン */
+    --bg-normal-1:#0d0f16;
+    --bg-normal-2:#12141f;
+    --ink:#e7ecf5;
+    --ink-dim:#7d8aa3;
+    --steel:#4c6b8a;
+    --steel-bright:#7fa8d1;
+    --grid-line:#232838;
+    --radius:2px;
+
+    /* フィーバー時トークン */
+    --bg-fever-1:#1a0e05;
+    --bg-fever-2:#2c1002;
+    --fever-hot:#ff3d5a;
+    --fever-gold:#ffb703;
+    --fever-ink:#fff2df;
+
+    --bg-1:var(--bg-normal-1);
+    --bg-2:var(--bg-normal-2);
+    --accent:var(--steel);
+    --accent-bright:var(--steel-bright);
+    --text:var(--ink);
+    --text-dim:var(--ink-dim);
+  }
+
+  /* ---- ライトモード：通常時トークンの一部だけ明るい配色に差し替える ----
+     フィーバー時の紅蓮×金は世界観の核なのでライトモードでも維持し、
+     「地の色」だけを変える設計（テーマとモード反転は別軸の概念のため）。
+     注意: --bg-1 等は :root で var(--bg-normal-1) として一度だけ計算値が
+     確定し、子要素へは計算済みの値が継承されるため、--bg-normal-1 を
+     bodyで上書きしても --bg-1 は追従しない。実際に使われる終端変数
+     （--bg-1, --bg-2, --accent, --text 等）を直接ここで上書きする。 */
+  body.light{
+    --bg-1:#f4f1ea;
+    --bg-2:#e9e4d8;
+    --text:#20242e;
+    --text-dim:#6b6558;
+    --grid-line:#d8d2c2;
+    --accent:#4c6b8a;
+    --accent-bright:#2d4d6e;
+  }
+  body.light.fever{
+    --bg-1:#fff1e4;
+    --bg-2:#ffe0c2;
+    --text:#3a2410;
+  }
+  body.light .panel{ background:rgba(0,0,0,0.03); border-color:var(--grid-line); }
+  body.light .bar-track{ background:#d8d2c2; }
+  body.light .btn{ background:#e2ddd0; color:#20242e; }
+  body.light.fever .btn{ background:#ffe0c2; color:#3a2410; }
+  body.light .btn.primary{ background:var(--steel); color:#fff; }
+  body.light.fever .btn.primary{ background:var(--fever-hot); color:#fff; }
+  body.light .log{ color:#584f3e; }
+  body.light .footer-note{ color:#6b6558; }
+  body.light .chip{ border-color:#d8d2c2; }
+  body.light .slot-btn{ border-color:#d8d2c2; }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    min-height:100vh;
+    background:linear-gradient(160deg,var(--bg-1),var(--bg-2));
+    color:var(--text);
+    font-family:'Zen Kaku Gothic New',sans-serif;
+    transition:background 0.6s ease;
+    padding:18px;
+    overflow-x:hidden;
+  }
+  .mono{font-family:'JetBrains Mono',monospace;}
+
+  .frame{
+    max-width:480px;
+    margin:0 auto;
+  }
+
+  /* ---- ヘッダー：モード表示とレバー ---- */
+  .header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    border-bottom:1px solid var(--grid-line);
+    padding-bottom:12px;
+    margin-bottom:16px;
+  }
+  .mode-label{
+    font-size:11px;
+    letter-spacing:0.18em;
+    color:var(--text-dim);
+    text-transform:uppercase;
+  }
+  .mode-value{
+    font-size:22px;
+    font-weight:900;
+    color:var(--accent-bright);
+    transition:color 0.4s ease;
+  }
+  body.fever .mode-value{ color:var(--fever-hot); text-shadow:0 0 14px rgba(255,61,90,0.55); }
+
+  .lever{
+    padding:10px 18px;
+    border-radius:999px;
+    border:1px solid var(--accent);
+    background:transparent;
+    color:var(--accent-bright);
+    font-family:'Zen Kaku Gothic New',sans-serif;
+    font-weight:700;
+    font-size:13px;
+    cursor:pointer;
+    transition:all 0.3s ease;
+  }
+  .lever:active{ transform:scale(0.96); }
+  body.fever .lever{
+    border-color:var(--fever-hot);
+    color:var(--fever-gold);
+    box-shadow:0 0 18px rgba(255,61,90,0.35);
+  }
+
+  .theme-toggle{
+    width:38px; height:38px; border-radius:50%;
+    border:1px solid var(--grid-line); background:transparent;
+    color:var(--text-dim);
+    font-size:16px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+    transition:all 0.3s ease; flex-shrink:0;
+    font-family:'Zen Kaku Gothic New',sans-serif; font-weight:700;
+  }
+  #langToggle{ font-size:11px; }
+  .theme-toggle:active{ transform:scale(0.92); }
+
+  /* ---- パネル共通 ---- */
+  .panel{
+    background:rgba(255,255,255,0.02);
+    border:1px solid var(--grid-line);
+    border-radius:var(--radius);
+    padding:14px 16px;
+    margin-bottom:12px;
+    transition:all 0.4s ease;
+  }
+  .panel-title{
+    font-size:10px;
+    letter-spacing:0.16em;
+    color:var(--text-dim);
+    text-transform:uppercase;
+    margin-bottom:8px;
+    display:flex;
+    justify-content:space-between;
+  }
+
+  /* ---- バー ---- */
+  .bar-row{ display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .bar-label{ width:52px; font-size:11px; color:var(--text-dim); flex-shrink:0; }
+  .bar-track{
+    flex:1; height:8px; background:var(--grid-line);
+    border-radius:4px; overflow:hidden; position:relative;
+  }
+  .bar-fill{
+    height:100%; border-radius:4px;
+    background:linear-gradient(90deg,var(--steel),var(--steel-bright));
+    transition:width 0.5s cubic-bezier(.2,.9,.3,1), background 0.4s ease;
+  }
+  body.fever .bar-fill{ background:linear-gradient(90deg,var(--fever-hot),var(--fever-gold)); }
+  .bar-val{ width:64px; text-align:right; font-size:11px; }
+
+  /* ---- 通常時：整然としたステータス格子（プログラムが主役） ---- */
+  .stat-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:8px 14px;
+  }
+  .stat{
+    display:flex; justify-content:space-between;
+    font-size:13px; padding:4px 0;
+    border-bottom:1px dashed var(--grid-line);
+  }
+  .stat .k{ color:var(--text-dim); }
+  .stat .v{ font-weight:700; }
+
+  /* ---- フィーバー時：肥大化したカオス数値（AIが主役） ---- */
+  .chaos-zone{
+    display:none;
+    text-align:center;
+    padding:22px 10px;
+  }
+  body.fever .chaos-zone{ display:block; }
+  body.fever .stat-grid{ display:none; }
+
+  .chaos-num{
+    font-family:'JetBrains Mono',monospace;
+    font-weight:700;
+    font-size:44px;
+    color:var(--fever-gold);
+    line-height:1.1;
+    text-shadow:0 0 22px rgba(255,183,3,0.5);
+    animation:jitter 0.18s infinite;
+  }
+  @keyframes jitter{
+    0%{ transform:translate(0,0) rotate(0deg); }
+    25%{ transform:translate(1px,-1px) rotate(-0.4deg); }
+    50%{ transform:translate(-1px,1px) rotate(0.3deg); }
+    75%{ transform:translate(1px,1px) rotate(-0.2deg); }
+    100%{ transform:translate(0,0) rotate(0deg); }
+  }
+  .chaos-label{
+    font-size:11px; letter-spacing:0.14em; color:var(--fever-ink);
+    text-transform:uppercase; opacity:0.75; margin-top:6px;
+  }
+
+  /* ---- ログ ---- */
+  .log{
+    height:132px;
+    overflow-y:auto;
+    font-family:'JetBrains Mono',monospace;
+    font-size:11.5px;
+    line-height:1.6;
+    color:var(--text-dim);
+    padding-right:4px;
+  }
+  .log div{ margin-bottom:2px; }
+  .log .hot{ color:var(--fever-hot); font-weight:700; }
+  .log .warn{ color:var(--fever-gold); font-weight:700; }
+  .log .good{ color:var(--steel-bright); }
+
+  /* ---- アクションボタン ---- */
+  .actions{ display:flex; gap:8px; flex-wrap:wrap; }
+  .btn{
+    flex:1; min-width:110px;
+    padding:11px 8px;
+    background:var(--grid-line);
+    border:none; border-radius:var(--radius);
+    color:var(--text); font-size:12.5px; font-weight:700;
+    cursor:pointer; transition:all 0.2s ease;
+    font-family:'Zen Kaku Gothic New',sans-serif;
+  }
+  .btn:active{ transform:scale(0.97); }
+  .btn.primary{ background:var(--steel); color:#fff; }
+  body.fever .btn.primary{ background:var(--fever-hot); }
+  .btn:disabled{ opacity:0.35; cursor:not-allowed; }
+  .btn.hot-outline{
+    background:transparent; border:1px dashed var(--accent-bright); color:var(--accent-bright);
+  }
+  body.fever .btn.hot-outline{ border-color:var(--fever-gold); color:var(--fever-gold); }
+
+  /* ---- 対象選択チップ（ヒロイン／傭兵の複数管理） ---- */
+  .chip-row{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .chip{
+    padding:6px 12px; border-radius:999px;
+    border:1px solid var(--grid-line); background:transparent;
+    color:var(--text-dim); font-size:11.5px; font-weight:700;
+    cursor:pointer; transition:all 0.2s ease; white-space:nowrap;
+  }
+  .chip.selected{
+    border-color:var(--accent-bright); color:var(--accent-bright);
+    background:rgba(127,168,209,0.12);
+  }
+  body.fever .chip.selected{
+    border-color:var(--fever-hot); color:var(--fever-gold);
+    background:rgba(255,61,90,0.12);
+  }
+  .chip .sub{ opacity:0.7; font-weight:400; margin-left:4px; }
+
+  .slot-row{ display:flex; gap:6px; margin-bottom:4px; }
+  .slot-btn{
+    flex:1; padding:8px 4px; text-align:center;
+    border-radius:2px; border:1px solid var(--grid-line);
+    background:transparent; color:var(--text-dim);
+    font-size:11px; font-weight:700; cursor:pointer;
+  }
+  .slot-btn.occupied{ color:var(--text); border-color:var(--accent); }
+  .slot-btn.mine{ color:var(--accent-bright); border-color:var(--accent-bright); background:rgba(127,168,209,0.1); }
+  body.fever .slot-btn.mine{ color:var(--fever-gold); border-color:var(--fever-hot); background:rgba(255,61,90,0.1); }
+
+  .footer-note{
+    font-size:10.5px; color:var(--text-dim); text-align:center; margin-top:10px;
+    letter-spacing:0.04em;
+  }
+
+  /* ---- モバイル向けレスポンシブ調整 ---- */
+  @media (max-width: 400px){
+    body{ padding:12px; }
+    .btn{ min-width:0; flex-basis:100%; font-size:12px; padding:10px 6px; }
+    .mode-value{ font-size:19px; }
+    .lever{ padding:9px 14px; font-size:12px; }
+    .chaos-num{ font-size:34px; }
+    .stat-grid{ grid-template-columns:1fr; gap:2px; }
+  }
+  @media (max-width: 340px){
+    .panel{ padding:11px 12px; }
+  }
+
+  /* ---- モーダル共通（説明書/オプション/ギャラリー/ムービー/図鑑） ---- */
+  .modal-overlay{
+    position:fixed; inset:0; background:rgba(0,0,0,0.6);
+    display:none; align-items:flex-start; justify-content:center;
+    z-index:100; padding:16px; overflow-y:auto;
+  }
+  .modal-overlay.open{ display:flex; }
+  .modal-box{
+    background:var(--bg-2); border:1px solid var(--grid-line); border-radius:4px;
+    max-width:480px; width:100%; padding:18px; margin-top:24px;
+  }
+  .modal-header{
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--grid-line);
+  }
+  .modal-title{ font-size:16px; font-weight:900; }
+  .modal-close{
+    background:transparent; border:1px solid var(--grid-line); color:var(--text-dim);
+    width:28px; height:28px; border-radius:50%; cursor:pointer; font-size:14px;
+  }
+  .menu-grid{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .gallery-item, .movie-item, .codex-item{
+    border:1px solid var(--grid-line); border-radius:2px; padding:9px 10px; margin-bottom:6px;
+    font-size:12.5px; display:flex; justify-content:space-between; align-items:center;
+  }
+  .gallery-item.locked, .movie-item.locked, .codex-item.locked{ opacity:0.4; }
+  .unlock-badge{ font-size:10px; padding:2px 7px; border-radius:999px; }
+  .unlock-badge.yes{ background:rgba(127,168,209,0.2); color:var(--accent-bright); }
+  .unlock-badge.no{ background:rgba(255,255,255,0.06); color:var(--text-dim); }
+</style>
+</head>
+<body>
+
+<!-- ==========================================================
+     スタートメニュー（起動直後に表示。オンライン/オフラインを
+     選ぶまでゲーム画面には一切触れられない＝二画面の非干渉フラグ管理）
+     ========================================================== -->
+<div class="frame" id="startScreen">
+  <div class="panel" style="text-align:center; padding:32px 20px;">
+    <div style="font-size:22px; font-weight:900; margin-bottom:4px;">二重反転型RPG</div>
+    <div style="font-size:11px; color:var(--text-dim); margin-bottom:22px; letter-spacing:0.06em;">
+      通常時＝プログラムが数値を支配／フィーバー時＝AIが数値を支配
+    </div>
+    <div id="autoConnectStatus" style="font-size:12px; color:var(--text-dim); margin-bottom:14px; min-height:18px;"></div>
+
+    <!-- 残存データ確認：初期化する前に必ずこれを表示し、続行/新規を選ばせる -->
+    <div id="residualDataBox" style="display:none; text-align:left; border:1px solid var(--accent); border-radius:2px; padding:10px 12px; margin-bottom:14px; font-size:12px;">
+      <div style="font-weight:700; margin-bottom:4px;">📦 残存データが見つかりました</div>
+      <div id="residualDataSummary" class="mono" style="font-size:11px; color:var(--text-dim); margin-bottom:8px;"></div>
+      <button class="btn primary" style="width:100%; margin-bottom:6px;" onclick="continueFromResidual()">続きから始める</button>
+      <button class="btn" style="width:100%;" onclick="dismissResidualAndInitNew()">破棄して新規に初期化</button>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-bottom:10px;">
+      <input id="startApiBase" class="mono" value="http://127.0.0.1:5000"
+        placeholder="例: http://192.168.0.x:5000"
+        style="flex:1; background:transparent; border:1px solid var(--grid-line); color:var(--text);
+               border-radius:2px; padding:9px 10px; font-size:12px;">
+    </div>
+    <button class="btn primary" style="width:100%; margin-bottom:8px;" onclick="startOnline()">🌐 サーバーに接続してプレイ</button>
+    <button class="btn hot-outline" style="width:100%; margin-bottom:8px;" onclick="startOffline()">📴 オフラインで今すぐ遊ぶ</button>
+    <button class="btn" style="width:100%;" onclick="document.getElementById('startLoadInput').click()">📂 セーブファイルからロード</button>
+    <input type="file" id="startLoadInput" accept="application/json" style="display:none;" onchange="loadFromStartScreen(this.files[0])">
+
+    <div class="menu-grid" style="margin-top:14px;">
+      <button class="btn" onclick="openModal('manual')">📖 説明書</button>
+      <button class="btn" onclick="openModal('options')">⚙️ オプション</button>
+      <button class="btn" onclick="openModal('gallery')">🖼️ ギャラリー</button>
+      <button class="btn" onclick="openModal('movie')">🎬 ムービー</button>
+      <button class="btn" onclick="openModal('codex')" style="grid-column:1/3;">📕 図鑑</button>
+      <button class="btn hot-outline" onclick="openModal('debug')" style="grid-column:1/3;">🛠️ デバッグメニュー</button>
+    </div>
+
+    <div style="font-size:10.5px; color:var(--text-dim); margin-top:16px; line-height:1.6;">
+      前回接続に成功したサーバーがあれば自動で接続を試みます。<br>
+      うまくいかない場合はオフラインでも全機能を遊べます。
+    </div>
+
+    <div style="margin-top:16px; text-align:left;">
+      <div style="font-size:10.5px; color:var(--text-dim); margin-bottom:4px;">エラーログ</div>
+      <div id="errorLogStart" style="max-height:100px; overflow-y:auto;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ==========================================================
+     ゲーム画面本体（スタートメニューでモードを選ぶまで非表示）
+     ========================================================== -->
+<div class="frame" id="gameScreen" style="display:none;">
+
+  <div class="header">
+    <div>
+      <div class="mode-label" data-i18n="mode_label">Mode</div>
+      <div class="mode-value" id="modeValue">--</div>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button class="theme-toggle" id="backToStartBtn" onclick="backToStartMenu()" title="スタートメニューへ戻る">☰</button>
+      <button class="theme-toggle" id="pauseBtn" onclick="openPause()" title="一時停止">⏸️</button>
+      <select id="langSelect" class="theme-toggle" style="border-radius:8px; width:auto; padding:0 6px; font-size:11px;" onchange="applyLang(this.value)"></select>
+      <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="ダーク/ライト切替">🌙</button>
+
+      <button class="lever" id="leverBtn" onclick="toggleFever()" data-i18n="fever_enter">フィーバー突入</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">📋 メニュー</div>
+    <div class="menu-grid">
+      <button class="btn" onclick="openModal('manual')">📖 説明書</button>
+      <button class="btn" onclick="openModal('options')">⚙️ オプション</button>
+      <button class="btn" onclick="openModal('gallery')">🖼️ ギャラリー</button>
+      <button class="btn" onclick="openModal('movie')">🎬 ムービー</button>
+      <button class="btn" onclick="openModal('codex')" style="grid-column:1/3;">📕 図鑑</button>
+      <button class="btn hot-outline" onclick="openModal('debug')" style="grid-column:1/3;">🛠️ デバッグメニュー</button>
+    </div>
+    <details style="margin-top:8px;">
+      <summary style="font-size:10.5px; color:var(--text-dim); cursor:pointer;">エラーログ</summary>
+      <div id="errorLogGame" style="max-height:100px; overflow-y:auto; margin-top:6px;"></div>
+    </details>
+  </div>
+
+  <div class="panel" id="offlineBanner" style="display:none; border-color:var(--fever-hot);">
+    <div class="panel-title">📴 オフラインモード</div>
+    <div style="font-size:11.5px; color:var(--text-dim); line-height:1.6;">
+      サーバーに接続していません。冒険・戦闘・フィーバー・交流・スキル習得・
+      隊列編成など主要機能はローカル計算で遊べます（王国運営・大陸観測など
+      サーバー専用の一部機能のみ未対応）。データは端末内にのみ保存され、
+      サーバー接続後は自動で切り替わります。
+    </div>
+    <button class="btn" style="margin-top:8px;" onclick="exitOfflineMode()">オフラインモードを終了</button>
+  </div>
+
+  <div class="panel" id="connPanel">
+    <div class="panel-title" data-i18n="api_conn">API接続</div>
+    <div style="display:flex; gap:8px;">
+      <input id="apiBase" class="mono" value="http://127.0.0.1:5000"
+        placeholder="例: http://192.168.0.x:5000（同じWiFi内のPCのIP）"
+        style="flex:1; background:transparent; border:1px solid var(--grid-line); color:var(--text);
+               border-radius:2px; padding:6px 8px; font-size:12px;">
+      <button class="btn" style="flex:none; min-width:70px;" onclick="connect()" data-i18n="connect_btn">接続</button>
+    </div>
+    <div id="connStatus" class="mono" style="font-size:11px; color:var(--text-dim); margin-top:6px;">未接続</div>
+    <button id="offlineOfferBtn" class="btn hot-outline" style="display:none; margin-top:8px;" onclick="enterOfflineMode()">📴 オフラインで遊ぶ</button>
+    <div id="lanInfo" style="font-size:11px; color:var(--text-dim); margin-top:6px; display:none;">
+      📶 同じWiFi内の他端末からは <span id="lanUrl" class="mono" style="color:var(--accent-bright);"></span> で接続できます
+      <button class="btn" style="display:block; margin-top:4px; font-size:10.5px; padding:5px 8px;" onclick="copyLanUrl()">URLをコピー</button>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+      <button class="btn" style="flex:none; font-size:11px; padding:6px 10px;" onclick="requestNotifyPermission()">🔔 通知を許可</button>
+      <span id="notifyStatus" class="mono" style="font-size:11px; color:var(--text-dim);">フィーバー開始通知: 未設定</span>
+    </div>
+  </div>
+
+  <!-- セーブデータ ファイル出力/読込 -->
+  <div class="panel">
+    <div class="panel-title">💾 セーブデータ（JSONファイル）</div>
+    <div class="actions">
+      <button class="btn" onclick="downloadSave()">ファイルに保存</button>
+      <button class="btn" onclick="document.getElementById('importFileInput').click()">ファイルから読込</button>
+    </div>
+    <input type="file" id="importFileInput" accept="application/json" style="display:none;" onchange="uploadSave(this.files[0])">
+    <div style="font-size:10.5px; color:var(--text-dim); margin-top:6px;">
+      オンライン中はサーバー保存分（王国/村/大陸/ヒロイン等を含む全データ）を、
+      オフライン中はローカルの簡易データをファイルに出力・読込します。
+    </div>
+    <div id="saveDiffPanel" style="display:none; margin-top:10px; border-top:1px dashed var(--grid-line); padding-top:10px;">
+      <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">読込前後の比較</div>
+      <div style="display:flex; gap:8px;">
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:10px; color:var(--text-dim); margin-bottom:2px;">読込前</div>
+          <div id="diffBefore" class="mono" style="font-size:11px; line-height:1.7; white-space:pre-line;"></div>
+        </div>
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:10px; color:var(--accent-bright); margin-bottom:2px;">読込後</div>
+          <div id="diffAfter" class="mono" style="font-size:11px; line-height:1.7; white-space:pre-line;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HP / Gas -->
+  <div class="panel">
+    <div class="panel-title"><span>Vitals</span><span id="hpText" class="mono">100/100</span></div>
+    <div class="bar-row">
+      <div class="bar-label">HP</div>
+      <div class="bar-track"><div class="bar-fill" id="hpBar" style="width:100%"></div></div>
+      <div class="bar-val mono" id="hpVal">100</div>
+    </div>
+    <div class="bar-row" id="gasRow" style="display:none">
+      <div class="bar-label">FEVER</div>
+      <div class="bar-track"><div class="bar-fill" id="gasBar" style="width:100%"></div></div>
+      <div class="bar-val mono" id="gasVal">30</div>
+    </div>
+  </div>
+
+  <!-- 通常時: ステータス格子 / フィーバー時: カオス数値 -->
+  <div class="panel">
+    <div class="panel-title">
+      <span id="statTitle">Player Stats（決定論）</span>
+      <span id="statSub" class="mono"></span>
+    </div>
+
+    <div class="stat-grid" id="statGrid">
+      <div class="stat"><span class="k">Lv</span><span class="v mono" id="lv">1</span></div>
+      <div class="stat"><span class="k">EXP</span><span class="v mono" id="exp">0</span></div>
+      <div class="stat"><span class="k">Gold</span><span class="v mono" id="gold">100</span></div>
+      <div class="stat"><span class="k">攻撃力</span><span class="v mono" id="atk">10</span></div>
+      <div class="stat"><span class="k">防御力</span><span class="v mono" id="def">5</span></div>
+      <div class="stat"><span class="k">座標</span><span class="v mono" id="pos">500,500</span></div>
+    </div>
+
+    <div class="chaos-zone" id="chaosZone">
+      <div class="chaos-num" id="chaosNum">0</div>
+      <div class="chaos-label" id="chaosLabel">AI GENERATED VALUE</div>
+    </div>
+  </div>
+
+  <!-- アクション -->
+  <div class="panel">
+    <div class="panel-title" data-i18n="actions_title">Actions</div>
+    <div class="actions" id="actionsNormal">
+      <button class="btn primary" onclick="normalAction()" data-i18n="btn_adventure">冒険する（決定論）</button>
+      <button class="btn" onclick="moveAction()" data-i18n="btn_move">移動する</button>
+      <button class="btn" onclick="combatAction()" data-i18n="btn_combat">戦闘する</button>
+      <button class="btn" onclick="villageAction()" data-i18n="btn_village">村を運営</button>
+      <button class="btn" onclick="continentAction()" data-i18n="btn_continent">大陸を観測</button>
+      <button class="btn" onclick="gatherAction()" data-i18n="btn_gather">採取する</button>
+      <button class="btn" onclick="shopBuyAction()" data-i18n="btn_shop">店で買う</button>
+      <button class="btn" onclick="innStayAction()" data-i18n="btn_inn">宿に泊まる</button>
+      <button class="btn" onclick="interactAction()" data-i18n="btn_interact">交流する</button>
+      <button class="btn" onclick="learnSkillAction()" data-i18n="btn_learn_skill">スキル習得</button>
+    </div>
+    <div class="actions" id="actionsFever" style="display:none">
+      <button class="btn primary" onclick="feverAction()">AIに委ねる（カオス）</button>
+      <button class="btn" onclick="teleportAction()">光速テレポート</button>
+      <button class="btn" onclick="feverGovernAction()">住民急増(AI)</button>
+      <button class="btn" onclick="feverContinentAction()">大陸法則改変(AI)</button>
+      <button class="btn" onclick="massHarvestAction()">万倍収穫(AI)</button>
+      <button class="btn" onclick="blackMarketAction()">闇市で決済(AI)</button>
+      <button class="btn" onclick="affectionSurgeAction()">愛情急増(AI)</button>
+      <button class="btn" onclick="skillFusionAction()">スキル融合(AI)</button>
+      <button class="btn" onclick="massSummonAction()">傭兵大量召喚(AI)</button>
+      <button class="btn hot-outline" onclick="affectionSurgeAllAction()">全ヒロイン愛情急増(AI)</button>
+      <button class="btn hot-outline" onclick="skillFusionAllAction()">全スキル融合(AI)</button>
+    </div>
+  </div>
+
+  <!-- 王国・村・大陸・一次産業 -->
+  <div class="panel">
+    <div class="panel-title">World（王国・村・大陸・一次産業）</div>
+    <div class="stat-grid">
+      <div class="stat"><span class="k">王国人口</span><span class="v mono" id="kPop">-</span></div>
+      <div class="stat"><span class="k">国庫</span><span class="v mono" id="kTreasury">-</span></div>
+      <div class="stat"><span class="k">研究RP</span><span class="v mono" id="kResearch">-</span></div>
+      <div class="stat"><span class="k">状態</span><span class="v mono" id="kWar">-</span></div>
+      <div class="stat"><span class="k">村在庫</span><span class="v mono" id="vYield">-</span></div>
+      <div class="stat"><span class="k">重力定数</span><span class="v mono" id="cGravity">-</span></div>
+      <div class="stat"><span class="k">鉱山倉庫</span><span class="v mono" id="rnWarehouse">-</span></div>
+      <div class="stat"><span class="k">道具耐久</span><span class="v mono" id="rnDurability">-</span></div>
+    </div>
+  </div>
+
+  <!-- ヒロイン・好感度（複数管理） -->
+  <div class="panel">
+    <div class="panel-title"><span>Heroines（タップで対象切替）</span><span id="heroineSub" class="mono" style="font-size:11px;"></span></div>
+    <div class="chip-row" id="heroineChips"></div>
+    <div class="bar-row">
+      <div class="bar-label">好感度</div>
+      <div class="bar-track"><div class="bar-fill" id="affBar" style="width:20%"></div></div>
+      <div class="bar-val mono" id="affVal">-</div>
+    </div>
+    <div style="font-size:11px; color:var(--text-dim);" id="hMemorial">メモリアル: -</div>
+  </div>
+
+  <!-- スキル -->
+  <div class="panel">
+    <div class="panel-title">Skills（DAG依存ツリー）</div>
+    <div class="chip-row" id="skillChips"></div>
+  </div>
+
+  <!-- 傭兵・隊列（複数管理） -->
+  <div class="panel">
+    <div class="panel-title">Formation（傭兵をタップしてスロットへ配置）</div>
+    <div class="chip-row" id="mercChips"></div>
+    <div class="slot-row" id="slotButtons"></div>
+    <div style="font-size:11px; color:var(--text-dim); margin-top:4px;" id="formationNote">傭兵を選んでからスロットをタップ</div>
+  </div>
+
+  <!-- ログ -->
+  <div class="panel">
+    <div class="panel-title" data-i18n="log_title">Log</div>
+    <div class="log" id="logBox"></div>
+  </div>
+
+  <div class="footer-note">通常時＝プログラムが数値を支配／フィーバー時＝AIが数値を支配（バックエンドAPI連携版）</div>
+</div>
+<!-- /#gameScreen -->
+
+<!-- ==========================================================
+     共通モーダル（説明書／オプション／ギャラリー／ムービー／図鑑）
+     スタート画面・ゲーム画面どちらからも同じものを開く。
+     ========================================================== -->
+<div class="modal-overlay" id="modalOverlay" onclick="if(event.target===this) closeModal()">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="modalTitle">タイトル</div>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<!-- ==========================================================
+     ポーズ画面：ゲーム画面の操作を完全にブロックするオーバーレイ。
+     フィーバーのGasタンクはサーバー/オフラインどちらもアクション起点で
+     しか進まないため、単に操作をブロックするだけで実質的に「時間が
+     止まる」動作になる。
+     ========================================================== -->
+<div class="modal-overlay" id="pauseOverlay">
+  <div class="modal-box" style="text-align:center;">
+    <div style="font-size:20px; font-weight:900; margin-bottom:18px;">⏸️ 一時停止中</div>
+    <button class="btn primary" style="width:100%; margin-bottom:8px;" onclick="closePause()">▶️ 再開する</button>
+    <button class="btn" style="width:100%; margin-bottom:8px;" onclick="closePause(); openModal('options');">⚙️ オプション</button>
+    <button class="btn" style="width:100%; margin-bottom:8px;" onclick="closePause(); openModal('manual');">📖 説明書</button>
+    <button class="btn hot-outline" style="width:100%;" onclick="closePause(); backToStartMenu();">☰ スタートメニューへ戻る</button>
+  </div>
+</div>
+
+<script>
+let API = "";
+let cachedState = null;
+let selectedHeroineIdx = 0;
+let selectedMercName = null;
+
+// ---------------------------------------------------------
+// 音量調整（実際に音を鳴らすWeb Audio実装。見た目だけのスライダーにしない）
+//
+// ボタン操作音・フィーバー開始音をWebAudioの発振器でその場合成する
+// （音声ファイルは同梱していないため、シンプルな電子音のみ）。
+// 音量スライダーはGainNodeの値を実際に制御し、ミュートも本当に無音化する。
+// ---------------------------------------------------------
+let audioCtx = null;
+let masterGain = null;
+let sfxVolume = parseFloat(localStorage.getItem('rpg_sfx_volume') ?? '0.5');
+let sfxMuted = localStorage.getItem('rpg_sfx_muted') === '1';
+
+function ensureAudioCtx(){
+  if(!audioCtx){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = sfxMuted ? 0 : sfxVolume;
+    masterGain.connect(audioCtx.destination);
+  }
+  if(audioCtx.state === 'suspended') audioCtx.resume(); // モバイルはユーザー操作後でないと再開できない
+  return audioCtx;
+}
+
+function playTone(freq, durationMs, type){
+  try{
+    const ctx = ensureAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.value = freq;
+    gain.gain.value = 0.3;
+    osc.connect(gain);
+    gain.connect(masterGain);
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.3, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + durationMs/1000);
+    osc.start(now);
+    osc.stop(now + durationMs/1000);
+  } catch(e){ /* Audio未対応環境では静かに無視する */ }
+}
+function sfxClick(){ playTone(440, 70, 'square'); }
+function sfxFeverStart(){ playTone(220,120,'sawtooth'); setTimeout(()=>playTone(440,160,'sawtooth'),100); setTimeout(()=>playTone(660,220,'sawtooth'),220); }
+function sfxSuccess(){ playTone(660,90,'triangle'); setTimeout(()=>playTone(880,140,'triangle'),90); }
+function sfxWarn(){ playTone(180,180,'square'); }
+
+function setSfxVolume(v){
+  sfxVolume = parseFloat(v);
+  localStorage.setItem('rpg_sfx_volume', String(sfxVolume));
+  if(masterGain) masterGain.gain.value = sfxMuted ? 0 : sfxVolume;
+}
+function toggleSfxMute(){
+  sfxMuted = !sfxMuted;
+  localStorage.setItem('rpg_sfx_muted', sfxMuted ? '1':'0');
+  if(masterGain) masterGain.gain.value = sfxMuted ? 0 : sfxVolume;
+  return sfxMuted;
+}
+
+// 全ての .btn / .lever クリックで共通クリック音を鳴らす（ボタン個別の実装変更なしで対応）
+document.addEventListener('click', (e) => {
+  if(e.target.closest && (e.target.closest('.btn') || e.target.closest('.lever'))){
+    sfxClick();
+  }
+});
+
+// ---------------------------------------------------------
+// アプリ全体のモードフラグ（単一の真実の情報源）
+//
+// 'unset'   : スタートメニュー表示中。ゲーム画面のボタンは一切操作不可
+// 'online'  : APIサーバーに接続してプレイ中
+// 'offline' : ローカル簡易計算のみでプレイ中
+//
+// スタート画面とゲーム画面、オンライン系関数とオフライン系関数が
+// 互いに干渉しないよう、必ずこのフラグ一つだけを見て分岐する。
+// （offlineMode という真偽値も従来通り併用するが、
+//   appMode='online'ならofflineMode=falseで必ず一致させる）
+// ---------------------------------------------------------
+let appMode = 'unset';
+
+function showStartScreen(){
+  appMode = 'unset';
+  document.getElementById('startScreen').style.display = 'block';
+  document.getElementById('gameScreen').style.display = 'none';
+}
+function showGameScreen(){
+  document.getElementById('startScreen').style.display = 'none';
+  document.getElementById('gameScreen').style.display = 'block';
+}
+function backToStartMenu(){
+  // ゲームの状態(オンライン/オフラインとも)はそのまま保持し、
+  // 単に画面表示だけをスタートメニューへ戻す(再接続やオフライン切替のため)
+  showStartScreen();
+}
+
+// ---------------------------------------------------------
+// 起動時の残存データチェック
+//
+// 「初期化する前に必ずロード確認を行う」というルール：
+// startOffline()やstartOnline()の中でいきなり新規状態を作らず、
+// まずこの関数でオフライン残存データ(localStorage)の有無を調べ、
+// あれば「続きから」か「破棄して新規」かをユーザーに選ばせてから
+// 初期化する。オンライン側はサーバーセッションが継続そのものなので
+// tryAutoConnect()がこの役割を兼ねる。
+// ---------------------------------------------------------
+let pendingStartAction = null; // 'offline' 選択待ちの間に一時保持
+
+function checkResidualDataBeforeInit(nextAction){
+  const raw = localStorage.getItem('rpg_offline_state');
+  if(!raw){
+    // 残存データが無ければ即座に初期化してよい
+    proceedStart(nextAction);
+    return;
+  }
+  try{
+    const parsed = JSON.parse(raw);
+    const l0 = parsed.layer0;
+    if(!l0){ proceedStart(nextAction); return; }
+    pendingStartAction = nextAction;
+    document.getElementById('residualDataSummary').textContent =
+      `Lv.${l0.level}  Gold:${l0.gold}  座標:(${l0.x},${l0.y})`;
+    document.getElementById('residualDataBox').style.display = 'block';
+  } catch(e){
+    proceedStart(nextAction); // 壊れたデータなら無視して新規初期化
+  }
+}
+
+function continueFromResidual(){
+  document.getElementById('residualDataBox').style.display = 'none';
+  proceedStart(pendingStartAction, /*keepExisting=*/true);
+}
+function dismissResidualAndInitNew(){
+  localStorage.removeItem('rpg_offline_state');
+  document.getElementById('residualDataBox').style.display = 'none';
+  proceedStart(pendingStartAction, /*keepExisting=*/false);
+}
+function proceedStart(action, keepExisting){
+  if(action === 'offline'){
+    appMode = 'offline';
+    setOfflineMode(true); // loadOfflineState()が残存/新規どちらも適切に読む
+    log(keepExisting ? '残存データから再開しました' : '新規データで初期化しました', 'good');
+    showGameScreen();
+  }
+}
+
+// ---------------------------------------------------------
+// スタート画面からの直接ロード（オンライン/オフラインどちらの形式かを
+// ファイル内容から判定し、適切な画面へ遷移する）
+// ---------------------------------------------------------
+async function loadFromStartScreen(file){
+  if(!file) return;
+  const text = await file.text();
+  let parsed;
+  try{ parsed = JSON.parse(text); } catch(e){ errorLog('E004', 'JSON解析失敗'); return; }
+
+  if(parsed.save_version && parsed.layer0){
+    // サーバー形式のセーブ → オンライン接続してからインポートする
+    const url = document.getElementById('startApiBase').value.trim() || 'http://127.0.0.1:5000';
+    setAutoConnectStatus('サーバーに接続してセーブデータを読み込み中...');
+    const ok = await attemptConnect(url);
+    if(!ok){ errorLog('E001', 'ロード用の接続に失敗'); setAutoConnectStatus('サーバーに接続できませんでした', 'warn'); return; }
+    appMode = 'online';
+    showGameScreen();
+    await uploadSaveFromText(text);
+  } else if(parsed.layer0){
+    // オフライン形式のセーブ → そのままオフラインモードへ
+    offlineState = parsed;
+    saveOfflineState();
+    appMode = 'offline';
+    setOfflineMode(true);
+    showGameScreen();
+    log('スタート画面からオフラインセーブを読み込みました', 'good');
+  } else {
+    errorLog('E004', '不明なセーブ形式');
+  }
+}
+
+// ---------------------------------------------------------
+// モーダル共通制御（説明書／オプション／ギャラリー／ムービー／図鑑）
+// ---------------------------------------------------------
+const MODAL_TITLES = {
+  manual: '📖 説明書', options: '⚙️ オプション',
+  gallery: '🖼️ ギャラリー', movie: '🎬 ムービー', codex: '📕 図鑑',
+  debug: '🛠️ デバッグメニュー',
+};
+// ---------------------------------------------------------
+// ポーズ画面
+// ---------------------------------------------------------
+let isPaused = false;
+function openPause(){
+  isPaused = true;
+  document.getElementById('pauseOverlay').classList.add('open');
+}
+function closePause(){
+  isPaused = false;
+  document.getElementById('pauseOverlay').classList.remove('open');
+}
+
+function openModal(kind){
+  document.getElementById('modalTitle').textContent = MODAL_TITLES[kind] || kind;
+  document.getElementById('modalBody').innerHTML = renderModalBody(kind);
+  document.getElementById('modalOverlay').classList.add('open');
+}
+function closeModal(){
+  document.getElementById('modalOverlay').classList.remove('open');
+}
+
+function renderModalBody(kind){
+  if(kind === 'manual') return renderManual();
+  if(kind === 'options') return renderOptions();
+  if(kind === 'gallery') return renderGallery();
+  if(kind === 'movie') return renderMovie();
+  if(kind === 'codex') return renderCodex();
+  if(kind === 'debug') return renderDebugMenu();
+  return '';
+}
+
+function renderManual(){
+  return `
+    <div style="font-size:12.5px; line-height:1.8;">
+      <b>■ このゲームの基本構造</b><br>
+      通常時はプログラムが数値（HP・Gold・座標など）を厳密に計算し、
+      フィーバー時はAIが桁外れの数値を即興生成します。ただしフィーバー中でも
+      値域クランプ・スロット一意性・DAG依存検証などの「最終防衛ライン」だけは
+      プログラム側が絶対に緩めません。<br><br>
+      <b>■ 基本操作</b><br>
+      ・「冒険する」「移動する」「戦闘する」などで通常時のステータスを育てます<br>
+      ・「フィーバー突入」でAI主導のカオスな時間に入ります（Gas切れ/ターン上限で自動終了）<br>
+      ・ヒロインとの「交流する」で好感度、傭兵の「隊列に配置」で戦力を強化できます<br><br>
+      <b>■ オンライン／オフライン</b><br>
+      サーバー(api_server.py)に接続すると王国・大陸などの全機能が使えます。
+      接続できない場合は「オフラインで遊ぶ」から主要機能をブラウザ内だけで
+      遊べます。<br><br>
+      <b>■ セーブ／ロード</b><br>
+      「ファイルに保存」でJSONファイルとしてダウンロードし、「ファイルから読込」や
+      スタート画面の「セーブファイルからロード」でいつでも復元できます。
+    </div>`;
+}
+
+function renderOptions(){
+  const notifyPerm = ('Notification' in window) ? Notification.permission : '非対応';
+  return `
+    <div style="font-size:12.5px;">
+      <div style="margin-bottom:14px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">🔊 効果音の音量</div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <input type="range" min="0" max="1" step="0.05" value="${sfxVolume}"
+            oninput="setSfxVolume(this.value)" onchange="playTone(440,80,'square')" style="flex:1;">
+          <button class="theme-toggle" style="font-size:15px;" onclick="const m=toggleSfxMute(); this.textContent = m?'🔇':'🔊'; closeModal(); openModal('options');">
+            ${sfxMuted ? '🔇' : '🔊'}
+          </button>
+        </div>
+        <div style="font-size:10px; color:var(--text-dim); margin-top:4px;">スライダーを動かすと確認音が鳴ります</div>
+      </div>
+      <div style="margin-bottom:14px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">表示テーマ</div>
+        <button class="btn" onclick="toggleTheme(); closeModal(); openModal('options');" style="width:100%;">
+          ${document.body.classList.contains('light') ? '☀️ ライトモード（タップでダークへ）' : '🌙 ダークモード（タップでライトへ）'}
+        </button>
+      </div>
+      <div style="margin-bottom:14px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">言語 / Language</div>
+        <div class="mono">${LANG_NAMES[currentLang] || currentLang}（画面上部のセレクトから変更できます）</div>
+      </div>
+      <div style="margin-bottom:14px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">フィーバー開始通知</div>
+        <div class="mono" style="margin-bottom:6px;">現在の許可状態: ${notifyPerm}</div>
+        <button class="btn" style="width:100%;" onclick="requestNotifyPermission(); closeModal(); openModal('options');">🔔 通知を許可する</button>
+      </div>
+      <div style="margin-bottom:14px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">自動バックアップ</div>
+        <div class="mono" style="font-size:10.5px; margin-bottom:6px;">${getAutoBackupSummary()}</div>
+        <button class="btn" style="width:100%;" onclick="restoreFromAutoBackup(); closeModal();">🔄 自動バックアップから復元</button>
+      </div>
+      <div>
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">セッション</div>
+        <div class="mono" style="font-size:10.5px; word-break:break-all;">Session ID: ${SESSION_ID}</div>
+      </div>
+    </div>`;
+}
+
+function renderGallery(){
+  // ヒロインのメモリアルフラグ解禁状況を「ギャラリー」として表示する
+  const heroines = (cachedState && cachedState.heroines && cachedState.heroines.length)
+    ? cachedState.heroines : (offlineState ? offlineState.heroines : []);
+  const allMemorials = ['初めての本音', '永遠の誓い'];
+  if(!heroines || !heroines.length){
+    return '<div style="font-size:12px; color:var(--text-dim);">ゲームを開始するとヒロインとの思い出がここに記録されます。</div>';
+  }
+  let html = '';
+  heroines.forEach(h => {
+    allMemorials.forEach(flag => {
+      const unlocked = (h.memorial_flags || []).includes(flag);
+      html += `<div class="gallery-item ${unlocked?'':'locked'}">
+        <span>${h.name} — 「${flag}」</span>
+        <span class="unlock-badge ${unlocked?'yes':'no'}">${unlocked?'解禁済み':'未解禁'}</span>
+      </div>`;
+    });
+  });
+  return html;
+}
+
+function renderMovie(){
+  // マイルストーン到達をムービー解禁のフラグとして扱う（実際の動画ファイルは同梱していない旨を明記）
+  const l0 = (cachedState && cachedState.layer0) || (offlineState && offlineState.layer0) || {level:1};
+  const heroines = (cachedState && cachedState.heroines) || (offlineState && offlineState.heroines) || [];
+  const memorialCount = heroines.reduce((n,h) => n + (h.memorial_flags||[]).length, 0);
+  const everEnteredFever = !!(localStorage.getItem('rpg_ever_fever'));
+  const milestones = [
+    {name:'オープニング', cond: true},
+    {name:'Lv.5到達', cond: l0.level >= 5},
+    {name:'Lv.10到達', cond: l0.level >= 10},
+    {name:'初めてのフィーバー突入', cond: everEnteredFever},
+    {name:'誰かとの絆イベント', cond: memorialCount >= 1},
+    {name:'エンディング（Lv.20）', cond: l0.level >= 20},
+  ];
+  let html = '<div style="font-size:10.5px; color:var(--text-dim); margin-bottom:10px;">※プロトタイプにつき実際の動画ファイルは同梱していません。マイルストーン到達に応じた解禁フラグのみ表示します。</div>';
+  milestones.forEach(m => {
+    html += `<div class="movie-item ${m.cond?'':'locked'}">
+      <span>${m.name}</span>
+      <span class="unlock-badge ${m.cond?'yes':'no'}">${m.cond?'解禁':'未解禁'}</span>
+    </div>`;
+  });
+  return html;
+}
+
+function renderCodex(){
+  // これまでのログから、既に遭遇した敵・習得可能スキル・資源種別などを「発見済み」として表示する
+  const skills = (cachedState && cachedState.skills) || (offlineState && offlineState.skills) || {};
+  const skillEntries = Object.entries(skills);
+  let html = '<div style="font-size:11px; color:var(--text-dim); margin-bottom:8px;">スキルツリー</div>';
+  skillEntries.forEach(([name, node]) => {
+    html += `<div class="codex-item ${node.learned?'':'locked'}">
+      <span>${name}</span>
+      <span class="unlock-badge ${node.learned?'yes':'no'}">${node.learned?'習得済み':'未習得'}</span>
+    </div>`;
+  });
+  html += '<div style="font-size:11px; color:var(--text-dim); margin:12px 0 8px;">遭遇した敵</div>';
+  html += `<div class="codex-item"><span>ゴブリン（風属性）</span><span class="unlock-badge yes">既知</span></div>`;
+  html += '<div style="font-size:11px; color:var(--text-dim); margin:12px 0 8px;">資源</div>';
+  html += `<div class="codex-item"><span>鉄鉱石</span><span class="unlock-badge yes">既知</span></div>`;
+  return html;
+}
+
+// ---------------------------------------------------------
+// デバッグメニュー
+//
+// 開発・検証用の機能を1箇所に集約する。ここに置く操作は全て
+// 「本来の遊び方をショートカットする特別な機能」であることが
+// 一目でわかるよう明示し、通常のゲームプレイのボタンとは
+// 完全に区別する。
+// ---------------------------------------------------------
+function renderDebugMenu(){
+  const forcedLabel = (cachedState && cachedState.mode === 'フィーバー時') || (offlineState && offlineState.fever)
+    ? 'フィーバー時 → 通常時に強制切替' : '通常時 → フィーバー時に強制切替';
+  return `
+    <div style="font-size:12px;">
+      <div style="font-size:10.5px; color:var(--fever-hot); margin-bottom:12px; line-height:1.6;">
+        ⚠️ ここにある機能は開発・検証用のショートカットです。通常のゲームプレイ
+        （Gas消費・条件達成）を経由しないため、本来のバランスを迂回します。
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">AI主導／プログラム主導 強制切替</div>
+        <button class="btn hot-outline" style="width:100%;" onclick="debugForceModeToggle(); closeModal(); openModal('debug');">
+          🔁 ${forcedLabel}
+        </button>
+        <div style="font-size:10px; color:var(--text-dim); margin-top:4px;">
+          Gasタンクを消費せずに即座にモードを反転します（オンライン中はサーバーAPIで、
+          オフライン中はローカル状態で切替）。
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">コレクション</div>
+        <button class="btn hot-outline" style="width:100%;" onclick="debugRevealAllCollections()">
+          🗝️ 全コレクション解禁（ギャラリー/図鑑/ムービー）
+        </button>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:6px;">現在の生データ</div>
+        <textarea readonly class="mono" style="width:100%; height:120px; background:rgba(0,0,0,0.2); color:var(--text); border:1px solid var(--grid-line); font-size:10px; padding:6px; border-radius:2px;">${
+          JSON.stringify(offlineMode ? offlineState : cachedState, null, 1)
+        }</textarea>
+      </div>
+
+      <button class="btn" style="width:100%;" onclick="debugResetSession()">♻️ 現在のセッション/データをリセット</button>
+    </div>`;
+}
+
+function debugForceModeToggle(){
+  if(offlineMode){
+    offlineToggleFever();
+  } else {
+    toggleFever();
+  }
+  log('[デバッグ] モードを強制切替しました', 'warn');
+}
+
+function debugRevealAllCollections(){
+  if(offlineMode){
+    offlineState.heroines.forEach(h => { h.memorial_flags = ['初めての本音', '永遠の誓い']; });
+    Object.values(offlineState.skills).forEach(s => { s.learned = true; });
+    saveOfflineState();
+    renderOfflineState();
+  } else if(cachedState){
+    // オンライン中はサーバーが唯一の正としてデータを持つため、表示上のcachedStateだけを
+    // 一時的に書き換える（サーバー本体のデータは変更しない = 見た目確認用の機能である
+    // ことを明示する）
+    cachedState.heroines.forEach(h => { h.memorial_flags = ['初めての本音', '永遠の誓い']; });
+    Object.values(cachedState.skills).forEach(s => { s.learned = true; });
+  }
+  localStorage.setItem('rpg_ever_fever', '1');
+  log('[デバッグ] 全コレクションを解禁表示しました' + (offlineMode ? '' : '（表示のみ・サーバー本体のデータは未変更）'), 'warn');
+  closeModal(); openModal('debug');
+}
+
+function debugResetSession(){
+  if(offlineMode){
+    localStorage.removeItem('rpg_offline_state');
+    localStorage.removeItem(AUTO_BACKUP_KEY);
+    offlineState = defaultOfflineState();
+    saveOfflineState();
+    renderOfflineState();
+    log('[デバッグ] オフラインデータをリセットしました', 'warn');
+  } else if(API){
+    call('/api/reset', {}).then(d => { if(d) log('[デバッグ] サーバーセッションをリセットしました', 'warn'); });
+  }
+  closeModal();
+}
+
+async function startOnline(){
+  const url = document.getElementById('startApiBase').value.trim();
+  if(!url){ setAutoConnectStatus('接続先URLを入力してください', 'warn'); return; }
+  document.getElementById('apiBase').value = url;
+  setAutoConnectStatus('接続中...', null);
+  const success = await attemptConnect(url);
+  if(success){
+    appMode = 'online';
+    offlineMode = false;
+    document.getElementById('connStatus').textContent =
+      `接続成功 ✓ ${API}（プレイヤーID: ${SESSION_ID.slice(0,16)}…）`;
+    showGameScreen();
+  } else {
+    setAutoConnectStatus('接続に失敗しました。URLを確認するか、オフラインで遊べます。', 'warn');
+  }
+}
+
+function startOffline(){
+  // いきなり初期化せず、必ず残存データの有無を確認してから続行する
+  checkResidualDataBeforeInit('offline');
+}
+
+function setAutoConnectStatus(msg, cls){
+  const el = document.getElementById('autoConnectStatus');
+  el.textContent = msg;
+  el.style.color = cls === 'warn' ? 'var(--fever-hot)' : (cls === 'good' ? 'var(--accent-bright)' : 'var(--text-dim)');
+}
+
+// ---------------------------------------------------------
+// 起動時オートコネクト
+// 前回接続に成功したURLがlocalStorageにあれば、ページを開いた瞬間に
+// バックグラウンドで自動接続を試みる。成功すればそのままゲーム画面へ、
+// 失敗すればスタートメニューで待機する（ユーザー操作を一切ブロックしない）。
+// ---------------------------------------------------------
+async function tryAutoConnect(){
+  const last = localStorage.getItem('rpg_last_api_base');
+  if(!last){
+    setAutoConnectStatus('前回の接続履歴がありません。URLを入力するかオフラインで始めてください。');
+    return;
+  }
+  document.getElementById('startApiBase').value = last;
+  setAutoConnectStatus(`前回のサーバー(${last})へ自動接続中...`);
+  const success = await attemptConnect(last);
+  if(success){
+    setAutoConnectStatus('自動接続に成功しました！', 'good');
+    document.getElementById('apiBase').value = last;
+    document.getElementById('connStatus').textContent =
+      `接続成功 ✓ ${API}（プレイヤーID: ${SESSION_ID.slice(0,16)}…）`;
+    appMode = 'online';
+    offlineMode = false;
+    await new Promise(r => setTimeout(r, 400)); // 成功メッセージを一瞬見せてから遷移
+    showGameScreen();
+  } else {
+    setAutoConnectStatus('自動接続できませんでした。URLを確認するか、オフラインで始めてください。', 'warn');
+  }
+}
+
+// ---------------------------------------------------------
+// オフライン稼働機能
+//
+// APIサーバーに繋がらない場合でも、決定論的な「通常時」アクションの
+// 一部（冒険する・採取する・移動する）だけはブラウザ内で簡易計算して
+// 遊び続けられるようにする。フィーバーやAI生成、セーブ/ロード等の
+// サーバー専有機能はオフラインでは提供しない（提供できないことを
+// 明示し、偽ってごまかさない）。
+// オフライン状態はlocalStorageに保存し、再接続すれば自動で
+// サーバー側の状態に切り替わる。
+// ---------------------------------------------------------
+let offlineMode = false;
+let offlineState = null;
+
+function defaultOfflineState(){
+  return {
+    fever: false,
+    layer0: { hp:100, max_hp:100, level:1, exp:0, gold:100, attack:10, defense:5, x:500, y:500, inventory:{} },
+    gasTank: null, // {remaining, capacity, elapsed, timeLimit}
+    resourceNode: { warehouse:0, warehouse_capacity:500, tool_durability:100 },
+    heroines: [
+      {name:'エリカ', affection:20, memorial_flags:[]},
+      {name:'ソフィ', affection:10, memorial_flags:[]},
+      {name:'ミラ', affection:35, memorial_flags:[]},
+    ],
+    skills: {
+      '素振り': {learned:false, prereq:[]},
+      '斬撃強化': {learned:false, prereq:['素振り']},
+      '奥義・断': {learned:false, prereq:['斬撃強化']},
+    },
+    mercenaries: [
+      {name:'ガレス', attack:12, defense:8, slot:null},
+      {name:'リン', attack:8, defense:4, slot:null},
+      {name:'トーマス', attack:10, defense:6, slot:null},
+    ],
+  };
+}
+
+function loadOfflineState(){
+  const raw = localStorage.getItem('rpg_offline_state');
+  if(!raw) return defaultOfflineState();
+  try{
+    const parsed = JSON.parse(raw);
+    // 旧バージョンのオフラインデータに新フィールドが無ければ補完する
+    const def = defaultOfflineState();
+    return Object.assign(def, parsed, {
+      resourceNode: parsed.resourceNode || def.resourceNode,
+      heroines: parsed.heroines || def.heroines,
+      skills: parsed.skills || def.skills,
+      mercenaries: parsed.mercenaries || def.mercenaries,
+    });
+  } catch(e){ return defaultOfflineState(); }
+}
+function saveOfflineState(){
+  localStorage.setItem('rpg_offline_state', JSON.stringify(offlineState));
+  maybeAutoBackup();
+}
+
+// ---------------------------------------------------------
+// 自動データバックアップ／復元
+//
+// 手動セーブ(JSONファイル出力)とは別に、一定回数の操作ごとに
+// 直近3世代を自動でlocalStorageに退避しておく。「うっかり上書き」
+// からの復元用で、明示的な操作なしに裏側で動く安全網。
+// ---------------------------------------------------------
+const AUTO_BACKUP_KEY = 'rpg_auto_backups';
+const AUTO_BACKUP_INTERVAL = 5; // 5アクションごとに1世代
+let autoBackupCounter = 0;
+
+function maybeAutoBackup(){
+  autoBackupCounter++;
+  if(autoBackupCounter < AUTO_BACKUP_INTERVAL) return;
+  autoBackupCounter = 0;
+  try{
+    const list = JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY) || '[]');
+    list.unshift({ at: new Date().toISOString(), state: JSON.parse(JSON.stringify(offlineState)) });
+    while(list.length > 3) list.pop(); // 直近3世代のみ保持
+    localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify(list));
+  } catch(e){ /* バックアップ失敗はゲーム進行を止めるほどの問題ではないため静かに無視 */ }
+}
+
+function getAutoBackupSummary(){
+  try{
+    const list = JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY) || '[]');
+    if(!list.length) return 'バックアップはまだありません（5アクションごとに自動保存）';
+    const latest = list[0];
+    const d = new Date(latest.at);
+    return `${list.length}世代保存済み（最新: ${d.toLocaleString('ja-JP')}, Lv.${latest.state.layer0.level} Gold:${latest.state.layer0.gold}）`;
+  } catch(e){ return 'バックアップ情報の取得に失敗しました'; }
+}
+
+function restoreFromAutoBackup(){
+  try{
+    const list = JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY) || '[]');
+    if(!list.length){ errorLog('E004', '自動バックアップが存在しません'); return; }
+    const beforeL0 = offlineMode ? JSON.parse(JSON.stringify(offlineState.layer0)) : null;
+    offlineState = list[0].state;
+    if(!offlineMode){ appMode = 'offline'; setOfflineMode(true); showGameScreen(); }
+    else { saveOfflineState(); renderOfflineState(); }
+    log(`自動バックアップ（${new Date(list[0].at).toLocaleString('ja-JP')}）から復元しました`, 'good');
+    if(beforeL0) showSaveDiff(beforeL0, offlineState.layer0);
+  } catch(e){ errorLog('E004', e.message); }
+}
+
+function setOfflineMode(on){
+  offlineMode = on;
+  document.getElementById('offlineBanner').style.display = on ? 'block' : 'none';
+  if(on){
+    offlineState = loadOfflineState();
+    renderOfflineState();
+  }
+}
+
+function offerOfflineFallback(){
+  if(offlineMode) return;
+  log('サーバーに繋がりません。「オフラインで遊ぶ」を試すこともできます', 'warn');
+  document.getElementById('offlineOfferBtn').style.display = 'inline-block';
+}
+
+function enterOfflineMode(){
+  document.getElementById('offlineOfferBtn').style.display = 'none';
+  appMode = 'offline';
+  setOfflineMode(true);
+  log('オフラインモードに入りました。ローカル計算で全機能を利用できます。', 'warn');
+}
+
+function exitOfflineMode(){
+  setOfflineMode(false);
+  appMode = 'unset';
+  log('オフラインモードを終了しました。');
+  backToStartMenu();
+}
+
+function offlineFeverCap(){ return 50 * offlineState.layer0.level; }
+
+function renderOfflineState(){
+  const s = offlineState;
+  const l0 = s.layer0;
+  const fever = !!s.fever;
+
+  const fakeState = {
+    mode: fever ? 'フィーバー時' : '通常時',
+    layer0: l0,
+    kingdom: {population:'-', treasury:'-', research_points:'-', at_war:false},
+    continent: {gravity_constant: 1.0},
+    villages: [],
+    resource_node: s.resourceNode,
+    heroines: s.heroines, skills: s.skills, mercenaries: s.mercenaries,
+    fever: s.gasTank ? {remaining:s.gasTank.remaining, capacity:s.gasTank.capacity,
+                         elapsed:s.gasTank.elapsed, time_limit:s.gasTank.timeLimit} : null,
+    logs: [],
+  };
+  cachedState = fakeState;
+
+  document.body.classList.toggle('fever', fever);
+  document.getElementById('modeValue').textContent =
+    (currentLang === 'en' ? (fever ? 'Fever Mode' : 'Normal Mode') : (fever ? 'フィーバー時' : '通常時')) + ' (Offline)';
+  document.getElementById('leverBtn').textContent =
+    fever ? I18N[currentLang].fever_end : I18N[currentLang].fever_enter;
+
+  document.getElementById('hpVal').textContent = l0.hp;
+  document.getElementById('hpText').textContent = l0.hp + '/' + l0.max_hp;
+  document.getElementById('hpBar').style.width = (100*l0.hp/l0.max_hp) + '%';
+  document.getElementById('gasRow').style.display = fever ? 'flex' : 'none';
+  if(s.gasTank){
+    document.getElementById('gasVal').textContent = Math.round(s.gasTank.remaining);
+    document.getElementById('gasBar').style.width = (100*s.gasTank.remaining/s.gasTank.capacity) + '%';
+  }
+  document.getElementById('lv').textContent = l0.level;
+  document.getElementById('exp').textContent = l0.exp;
+  document.getElementById('gold').textContent = l0.gold;
+  document.getElementById('atk').textContent = l0.attack;
+  document.getElementById('def').textContent = l0.defense;
+  document.getElementById('pos').textContent = l0.x + ',' + l0.y;
+  document.getElementById('statTitle').textContent =
+    (fever ? 'AI Chaos Output（オフライン即興）' : 'Player Stats（オフライン・簡易計算）');
+  document.getElementById('statSub').textContent =
+    (fever && s.gasTank) ? `残り${s.gasTank.timeLimit - s.gasTank.elapsed}ターン` : '';
+  document.getElementById('actionsNormal').style.display = fever ? 'none' : 'flex';
+  document.getElementById('actionsFever').style.display = fever ? 'flex' : 'none';
+  document.getElementById('rnWarehouse').textContent = s.resourceNode.warehouse + '/' + s.resourceNode.warehouse_capacity;
+  document.getElementById('rnDurability').textContent = s.resourceNode.tool_durability;
+
+  renderHeroines(fakeState);
+  renderSkills(fakeState);
+  renderFormation(fakeState);
+}
+
+function offlineTickFever(cost){
+  const gt = offlineState.gasTank;
+  gt.remaining -= cost; gt.elapsed += 1;
+  if(gt.remaining <= 0 || gt.elapsed >= gt.timeLimit){
+    log('[オフライン] Gas枯渇 or ターン上限 → 自動終了', 'good');
+    offlineState.fever = false;
+    offlineState.gasTank = null;
+  }
+}
+
+function offlineLevelUp(){
+  const l0 = offlineState.layer0;
+  const needed = Math.round(20 * Math.pow(l0.level, 1.5));
+  if(l0.exp >= needed){
+    l0.exp -= needed; l0.level += 1;
+    l0.max_hp += 12; l0.hp = l0.max_hp; l0.attack += 2; l0.defense += 1;
+    log(`★ [オフライン] レベルアップ！ Lv.${l0.level}`, 'good');
+  }
+}
+
+// --- オフライン通常時アクション ---
+function offlineAdventure(){
+  const l0 = offlineState.layer0;
+  const goldGain = Math.floor(Math.random()*15)+5;
+  const expGain = Math.floor(Math.random()*8)+3;
+  l0.gold += goldGain; l0.exp += expGain;
+  offlineLevelUp();
+  log(`[オフライン/通常] gold+${goldGain}, exp+${expGain}（ローカル簡易計算）`);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineGather(){
+  const rn = offlineState.resourceNode;
+  if(rn.tool_durability <= 0){ log('[オフライン/採取] 道具の耐久度が尽きています', 'warn'); return; }
+  const amount = Math.round(8 * (0.8 + Math.random()*0.4));
+  const spaceLeft = rn.warehouse_capacity - rn.warehouse;
+  const stored = Math.max(0, Math.min(amount, spaceLeft));
+  rn.warehouse += stored;
+  rn.tool_durability = Math.max(0, rn.tool_durability - 3);
+  let msg = `[オフライン/採取] 鉄鉱石+${amount} → 倉庫+${stored}（耐久度残り${rn.tool_durability}）`;
+  if(stored < amount) msg += ' ※倉庫満杯で一部破棄';
+  log(msg);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineMove(){
+  const l0 = offlineState.layer0;
+  const dx = Math.floor(Math.random()*10)-5, dy = Math.floor(Math.random()*10)-5;
+  l0.x = Math.max(0, Math.min(1000, l0.x+dx));
+  l0.y = Math.max(0, Math.min(1000, l0.y+dy));
+  log(`[オフライン/探索] (${l0.x},${l0.y})へ移動（ローカル簡易計算）`);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineCombat(){
+  const l0 = offlineState.layer0;
+  const enemyAtk = 5 + l0.level*2, enemyDef = 2 + l0.level;
+  const hit = Math.random() <= 0.9;
+  if(!hit){ log('[オフライン/戦闘] MISS'); saveOfflineState(); renderOfflineState(); return; }
+  const dmg = Math.max(1, Math.round(l0.attack - enemyDef/2));
+  const goldReward = 20 + l0.level*5, expReward = 10 + l0.level*3;
+  l0.gold += goldReward; l0.exp += expReward;
+  offlineLevelUp();
+  log(`[オフライン/戦闘] ${dmg}ダメージで敵を撃破！ gold+${goldReward}, exp+${expReward}（簡易計算）`, 'good');
+  saveOfflineState(); renderOfflineState();
+}
+function offlineShopBuy(){
+  const l0 = offlineState.layer0;
+  const price = 50;
+  if(l0.gold < price){ log('[オフライン/店] goldが足りません', 'warn'); saveOfflineState(); renderOfflineState(); return; }
+  l0.gold -= price; l0.attack += 3;
+  log(`[オフライン/店] '鉄の剣'を${price}goldで購入（攻撃+3）`, 'good');
+  saveOfflineState(); renderOfflineState();
+}
+function offlineInnStay(){
+  const l0 = offlineState.layer0;
+  const cost = 10;
+  if(l0.gold < cost){ log('[オフライン/宿] 宿代が足りません', 'warn'); saveOfflineState(); renderOfflineState(); return; }
+  l0.gold -= cost; l0.hp = l0.max_hp;
+  log(`[オフライン/宿] ${cost}goldで宿泊 → HP全回復`, 'good');
+  saveOfflineState(); renderOfflineState();
+}
+function offlineInteract(idx){
+  const h = offlineState.heroines[idx];
+  const before = h.affection;
+  h.affection = Math.max(0, Math.min(100, h.affection + 5));
+  let msg = `[オフライン/関係性] [${h.name}] 交流+${h.affection-before} → 好感度${h.affection}/100`;
+  [[50,'初めての本音'],[80,'永遠の誓い']].forEach(([th,flag]) => {
+    if(before < th && h.affection >= th && !h.memorial_flags.includes(flag)){
+      h.memorial_flags.push(flag);
+      msg += ` ★メモリアル解禁:「${flag}」`;
+    }
+  });
+  log(msg, msg.includes('メモリアル') ? 'good' : undefined);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineLearnSkill(name){
+  const skills = offlineState.skills;
+  const node = skills[name];
+  if(!node){ log(`[オフライン/スキル] '${name}'は存在しません`, 'warn'); return; }
+  const unmet = (node.prereq||[]).filter(p => !skills[p] || !skills[p].learned);
+  if(unmet.length){
+    log(`[オフライン/スキル] 習得拒否: 前提未達 ${unmet.join('、')}`, 'warn');
+  } else {
+    node.learned = true;
+    log(`[オフライン/スキル] '${name}'を習得しました（前提検証OK）`, 'good');
+  }
+  saveOfflineState(); renderOfflineState();
+}
+function offlineAssignFormation(slot){
+  let name = selectedMercName;
+  if(!name){
+    const unplaced = offlineState.mercenaries.find(m => !m.slot);
+    name = unplaced ? unplaced.name : offlineState.mercenaries[0].name;
+  }
+  const occupant = offlineState.mercenaries.find(m => m.slot === slot && m.name !== name);
+  if(occupant){
+    log(`[オフライン/隊列] 配置拒否: スロット'${slot}'は既に${occupant.name}が占有しています`, 'warn');
+    saveOfflineState(); renderOfflineState();
+    return;
+  }
+  const merc = offlineState.mercenaries.find(m => m.name === name);
+  if(merc){ merc.slot = slot; log(`[オフライン/隊列] ${name}を'${slot}'に配置（スロット一意性OK）`, 'good'); selectedMercName = null; }
+  saveOfflineState(); renderOfflineState();
+}
+
+// --- オフラインフィーバー ---
+function offlineToggleFever(){
+  if(!offlineState.fever){
+    offlineState.fever = true;
+    offlineState.gasTank = {remaining:30, capacity:30, elapsed:0, timeLimit:3};
+    log('★ [オフライン] フィーバー開始！ Gasタンク30、制限3ターン', 'warn');
+    notifyFeverStart(); sfxFeverStart();
+    localStorage.setItem('rpg_ever_fever', '1');
+  } else {
+    offlineState.fever = false;
+    offlineState.gasTank = null;
+    log('[オフライン] フィーバー終了 → ガベージコレクション実行', 'good');
+  }
+  saveOfflineState(); renderOfflineState();
+}
+function offlineFeverAction(){
+  const cap = offlineFeverCap();
+  const raw = Math.round(Math.random()*9000+100);
+  const val = Math.min(raw, cap);
+  offlineState.layer0.gold += val;
+  let msg = `[オフライン/フィーバー] AIカオス生成 ${val}`;
+  if(raw > cap) msg += `（生値${raw} → Lv上限${cap}でキャップ発動）`;
+  log(msg, raw > cap ? 'warn' : 'hot');
+  offlineTickFever(10);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineTeleportAction(){
+  const cap = offlineFeverCap();
+  const l0 = offlineState.layer0;
+  const dx = (Math.random()>0.5?1:-1) * Math.min(Math.round(Math.random()*cap*4), 2000);
+  const dy = (Math.random()>0.5?1:-1) * Math.min(Math.round(Math.random()*cap*4), 2000);
+  const tx = l0.x+dx, ty = l0.y+dy;
+  const cx = Math.max(0, Math.min(1000, tx)), cy = Math.max(0, Math.min(1000, ty));
+  const clamped = (cx!==tx || cy!==ty);
+  l0.x = cx; l0.y = cy;
+  log(`[オフライン/探索] AIテレポート: 狙い(${tx},${ty}) → 実際(${cx},${cy})` + (clamped?'【境界クランプ発動】':''),
+      clamped ? 'warn' : 'hot');
+  offlineTickFever(15);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineFeverCombat(){
+  const cap = offlineFeverCap();
+  const dmgIfFail = Math.min(Math.round(Math.random()*9000+1000), cap*20);
+  // オフラインでは簡略化して50%成功とする（本来はコマンド入力判定）
+  const success = Math.random() < 0.5;
+  if(success){ log('[オフライン/フィーバー戦闘] 回避成功！ ダメージ0', 'hot'); }
+  else{
+    const taken = Math.min(dmgIfFail, offlineState.layer0.hp - 1);
+    offlineState.layer0.hp = Math.max(1, offlineState.layer0.hp - taken);
+    log(`[オフライン/フィーバー戦闘] 回避失敗 → ${taken}ダメージ`, 'warn');
+  }
+  offlineTickFever(10);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineMassHarvest(){
+  const cap = offlineFeverCap();
+  const raw = Math.round((Math.random()*9000+100));
+  const amount = Math.min(raw, cap) * 10;
+  const rn = offlineState.resourceNode;
+  const spaceLeft = rn.warehouse_capacity - rn.warehouse;
+  const stored = Math.max(0, Math.min(amount, spaceLeft));
+  rn.warehouse += stored;
+  let msg = `[オフライン/一次産業] AI異常成長: 鉄鉱石+${amount} → 倉庫+${stored}`;
+  if(stored < amount) msg += '（倉庫容量超過分は強制破棄）';
+  log(msg, stored < amount ? 'warn' : 'hot');
+  offlineTickFever(10);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineBlackMarket(){
+  // オフラインでは常に「間に合わない」想定で決済失敗デモ（サーバー版の挙動に合わせる）
+  log('[オフライン/闇市] 決済失敗（制限時間内にコード一致せず）→ 取引は自動的に無効', 'warn');
+  offlineTickFever(10);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineAffectionSurge(idx){
+  const h = offlineState.heroines[idx];
+  const cap = offlineFeverCap();
+  const raw = Math.round(Math.random()*80+10);
+  const proposed = h.affection + Math.min(raw, cap);
+  const before = h.affection;
+  h.affection = Math.max(0, Math.min(100, proposed));
+  const clamped = h.affection !== proposed;
+  let msg = `[オフライン/関係性] AI愛情急増案:+${Math.min(raw,cap)} → 実際:${h.affection}`;
+  if(clamped) msg += '【値域クランプ発動】';
+  [[50,'初めての本音'],[80,'永遠の誓い']].forEach(([th,flag]) => {
+    if(before < th && h.affection >= th && !h.memorial_flags.includes(flag)){
+      h.memorial_flags.push(flag); msg += ` ★メモリアル解禁:「${flag}」`;
+    }
+  });
+  log(msg, clamped ? 'warn' : 'hot');
+  offlineTickFever(10);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineSkillFusion(name){
+  offlineLearnSkillSilent: {
+    const skills = offlineState.skills;
+    const node = skills[name];
+    if(!node){ log(`[オフライン/スキル] AIが融合を試みたが'${name}'は存在しません`, 'warn'); break offlineLearnSkillSilent; }
+    const unmet = (node.prereq||[]).filter(p => !skills[p] || !skills[p].learned);
+    if(unmet.length){
+      log(`[オフライン/スキル] AIが融合を試みたが、DAG検証により拒否: 前提未達 ${unmet.join('、')}`, 'warn');
+    } else {
+      node.learned = true;
+      log(`[オフライン/スキル] AI即興融合により'${name}'を習得（前提検証OK）`, 'hot');
+    }
+  }
+  offlineTickFever(10);
+  saveOfflineState(); renderOfflineState();
+}
+function offlineMassSummon(){
+  const cap = offlineFeverCap();
+  const raw = Math.round(Math.random()*9000+100);
+  const count = Math.max(1, Math.round(Math.min(raw,cap)/20));
+  const slots = ['前衛','中衛','後衛'];
+  let placed = 0, bench = 0;
+  for(let i=0;i<count;i++){
+    const name = `AI召喚傭兵${offlineState.mercenaries.length+1}`;
+    const merc = {name, attack:Math.round(Math.min(raw,cap)/10), defense:1, slot:null};
+    offlineState.mercenaries.push(merc);
+    const freeSlot = slots.find(s => !offlineState.mercenaries.some(m => m.slot === s));
+    if(freeSlot){ merc.slot = freeSlot; placed++; } else { bench++; }
+  }
+  log(`[オフライン/隊列] AI大量召喚: ${count}体（配置${placed}体、補欠${bench}体・スロット一意性は維持）`,
+      bench > 0 ? 'warn' : 'hot');
+  offlineTickFever(10);
+  saveOfflineState(); renderOfflineState();
+}
+
+
+
+// セッションID：このブラウザ専用の識別子。localStorageに保存して
+// 再訪問時も同じプレイヤーとしてサーバー側のGameSessionに繋がるようにする。
+// （このHTMLはClaude.aiのアーティファクトではなく単体配布ファイルのため
+//   localStorage利用の制限は対象外）
+function getSessionId(){
+  let sid = localStorage.getItem('rpg_session_id');
+  if(!sid){
+    sid = 'sess-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    localStorage.setItem('rpg_session_id', sid);
+  }
+  return sid;
+}
+let SESSION_ID = getSessionId();
+
+// 前回接続に成功したURLがあれば入力欄に自動で反映する
+(function restoreLastApiBase(){
+  const last = localStorage.getItem('rpg_last_api_base');
+  if(last){
+    const input = document.getElementById('apiBase');
+    if(input) input.value = last;
+  }
+})();
+
+function log(msg, cls){
+  const box = document.getElementById('logBox');
+  const line = document.createElement('div');
+  if(cls) line.className = cls;
+  line.textContent = msg;
+  box.prepend(line);
+  while(box.children.length > 60) box.removeChild(box.lastChild);
+}
+
+// ---------------------------------------------------------
+// エラーコード・ログ（スタート画面／ゲーム画面 共通表示）
+//
+// 発生箇所ごとに固定のエラーコードを振り、原因の切り分けをしやすくする。
+// スタート画面用(#errorLogStart)とゲーム画面用(#errorLogGame)の
+// 両方に同じ内容を書き込むことで、どちらの画面にいても直近の
+// エラーを確認できるようにする。
+// ---------------------------------------------------------
+const ERROR_CODES = {
+  E001: 'API接続失敗（サーバー応答なし）',
+  E002: 'API接続タイムアウト/ネットワークエラー',
+  E003: 'セーブデータのエクスポート失敗',
+  E004: 'セーブデータのインポート失敗（形式不正）',
+  E005: 'オフライン専用操作をオンライン未対応の状態で実行',
+  E006: 'サーバー専用操作をオフラインモードで実行',
+  E007: '通知許可が得られなかった',
+  E008: 'Service Worker登録失敗',
+  E009: '不明なアクション種別を指定',
+  E010: 'セッション情報の取得に失敗',
+};
+
+function errorLog(code, detail){
+  const msg = ERROR_CODES[code] || '不明なエラー';
+  const stamp = new Date().toLocaleTimeString('ja-JP', {hour12:false});
+  const text = `[${stamp}] ${code}: ${msg}` + (detail ? `（${detail}）` : '');
+  ['errorLogStart', 'errorLogGame'].forEach(id => {
+    const box = document.getElementById(id);
+    if(!box) return;
+    const line = document.createElement('div');
+    line.className = 'mono';
+    line.style.cssText = 'font-size:10.5px; color:var(--fever-hot); margin-bottom:3px;';
+    line.textContent = text;
+    box.prepend(line);
+    while(box.children.length > 20) box.removeChild(box.lastChild);
+  });
+  log(text, 'hot');
+}
+
+async function call(path, body, method){
+  if(isPaused){ log('一時停止中です。再開してから操作してください', 'warn'); return null; }
+  if(offlineMode){
+    errorLog('E006', path);
+    return null;
+  }
+  try{
+    const resp = await fetch(API + path, {
+      method: method || "POST",
+      headers: {"Content-Type":"application/json", "X-Session-Id": SESSION_ID},
+      body: method === "GET" ? undefined : JSON.stringify(body || {})
+    });
+    // サーバーが新規発行/確認したセッションIDを追随して保存する
+    const returnedSid = resp.headers.get('X-Session-Id');
+    if(returnedSid && returnedSid !== SESSION_ID){
+      SESSION_ID = returnedSid;
+      localStorage.setItem('rpg_session_id', SESSION_ID);
+    }
+    const data = await resp.json();
+    if(!data.success){
+      log('[APIエラー] ' + (data.error || resp.status), 'hot');
+      return null;
+    }
+    applyState(data.state);
+    return data;
+  } catch(e){
+    log('[通信エラー] ' + e.message, 'hot');
+    return null;
+  }
+}
+
+// ---------------------------------------------------------
+// ダーク/ライトモード切替
+// ---------------------------------------------------------
+function applyTheme(theme){
+  document.body.classList.toggle('light', theme === 'light');
+  document.getElementById('themeToggle').textContent = theme === 'light' ? '☀️' : '🌙';
+  localStorage.setItem('rpg_theme', theme);
+}
+function toggleTheme(){
+  const next = document.body.classList.contains('light') ? 'dark' : 'light';
+  applyTheme(next);
+}
+applyTheme(localStorage.getItem('rpg_theme') || 'dark');
+
+// ---------------------------------------------------------
+// 多言語対応（14言語）
+// Android/iOSの端末言語（navigator.language）を初期値のヒントにしつつ、
+// ユーザーが手動で選んだ言語をlocalStorageに保存して優先する。
+// 翻訳対象はボタンラベル・パネルタイトルなど静的なUI文言のみ。
+// ---------------------------------------------------------
+const LANG_NAMES = {
+  ja: '日本語', en: 'English', zh: '中文', ko: '한국어', it: 'Italiano',
+  fr: 'Français', de: 'Deutsch', ru: 'Русский', th: 'ไทย', es: 'Español',
+  nl: 'Nederlands', vi: 'Tiếng Việt', hi: 'हिन्दी', fil: 'Filipino', ar: 'العربية',
+};
+const I18N_KEYS = ['mode_label','fever_enter','fever_end','api_conn','connect_btn',
+  'actions_title','log_title','btn_adventure','btn_move','btn_combat','btn_village',
+  'btn_continent','btn_gather','btn_shop','btn_inn','btn_interact','btn_learn_skill'];
+
+const I18N = {
+  ja: { mode_label:'Mode', fever_enter:'フィーバー突入', fever_end:'フィーバー終了へ',
+    api_conn:'API接続', connect_btn:'接続', actions_title:'Actions', log_title:'Log',
+    btn_adventure:'冒険する（決定論）', btn_move:'移動する', btn_combat:'戦闘する',
+    btn_village:'村を運営', btn_continent:'大陸を観測', btn_gather:'採取する',
+    btn_shop:'店で買う', btn_inn:'宿に泊まる', btn_interact:'交流する', btn_learn_skill:'スキル習得' },
+  en: { mode_label:'Mode', fever_enter:'Enter Fever', fever_end:'End Fever',
+    api_conn:'API Connection', connect_btn:'Connect', actions_title:'Actions', log_title:'Log',
+    btn_adventure:'Adventure (deterministic)', btn_move:'Move', btn_combat:'Combat',
+    btn_village:'Manage Village', btn_continent:'Observe Continent', btn_gather:'Gather',
+    btn_shop:'Shop', btn_inn:'Rest at Inn', btn_interact:'Interact', btn_learn_skill:'Learn Skill' },
+  zh: { mode_label:'模式', fever_enter:'进入狂热', fever_end:'结束狂热',
+    api_conn:'API连接', connect_btn:'连接', actions_title:'操作', log_title:'日志',
+    btn_adventure:'冒险（确定性）', btn_move:'移动', btn_combat:'战斗',
+    btn_village:'经营村庄', btn_continent:'观测大陆', btn_gather:'采集',
+    btn_shop:'购物', btn_inn:'旅店休息', btn_interact:'交流', btn_learn_skill:'学习技能' },
+  ko: { mode_label:'모드', fever_enter:'피버 시작', fever_end:'피버 종료',
+    api_conn:'API 연결', connect_btn:'연결', actions_title:'행동', log_title:'로그',
+    btn_adventure:'모험하기(결정론)', btn_move:'이동하기', btn_combat:'전투하기',
+    btn_village:'마을 운영', btn_continent:'대륙 관측', btn_gather:'채집하기',
+    btn_shop:'상점 구매', btn_inn:'여관 숙박', btn_interact:'교류하기', btn_learn_skill:'스킬 습득' },
+  it: { mode_label:'Modalità', fever_enter:'Avvia Fervore', fever_end:'Termina Fervore',
+    api_conn:'Connessione API', connect_btn:'Connetti', actions_title:'Azioni', log_title:'Registro',
+    btn_adventure:'Avventura (deterministica)', btn_move:'Muovi', btn_combat:'Combatti',
+    btn_village:'Gestisci Villaggio', btn_continent:'Osserva Continente', btn_gather:'Raccogli',
+    btn_shop:'Negozio', btn_inn:'Riposa alla Locanda', btn_interact:'Interagisci', btn_learn_skill:'Impara Abilità' },
+  fr: { mode_label:'Mode', fever_enter:'Entrer en Fièvre', fever_end:'Fin de Fièvre',
+    api_conn:'Connexion API', connect_btn:'Connecter', actions_title:'Actions', log_title:'Journal',
+    btn_adventure:'Aventure (déterministe)', btn_move:'Déplacer', btn_combat:'Combattre',
+    btn_village:'Gérer le Village', btn_continent:'Observer le Continent', btn_gather:'Récolter',
+    btn_shop:'Boutique', btn_inn:"Se Reposer à l'Auberge", btn_interact:'Interagir', btn_learn_skill:'Apprendre' },
+  de: { mode_label:'Modus', fever_enter:'Fieber Starten', fever_end:'Fieber Beenden',
+    api_conn:'API-Verbindung', connect_btn:'Verbinden', actions_title:'Aktionen', log_title:'Protokoll',
+    btn_adventure:'Abenteuer (deterministisch)', btn_move:'Bewegen', btn_combat:'Kämpfen',
+    btn_village:'Dorf Verwalten', btn_continent:'Kontinent Beobachten', btn_gather:'Sammeln',
+    btn_shop:'Einkaufen', btn_inn:'Im Gasthaus Ausruhen', btn_interact:'Interagieren', btn_learn_skill:'Fertigkeit Lernen' },
+  ru: { mode_label:'Режим', fever_enter:'Начать Лихорадку', fever_end:'Закончить Лихорадку',
+    api_conn:'Подключение API', connect_btn:'Подключить', actions_title:'Действия', log_title:'Журнал',
+    btn_adventure:'Приключение (детерминир.)', btn_move:'Двигаться', btn_combat:'Сражаться',
+    btn_village:'Управлять Деревней', btn_continent:'Наблюдать Континент', btn_gather:'Собирать',
+    btn_shop:'Магазин', btn_inn:'Отдых в Таверне', btn_interact:'Общаться', btn_learn_skill:'Изучить Навык' },
+  th: { mode_label:'โหมด', fever_enter:'เริ่มไข้AI', fever_end:'จบไข้AI',
+    api_conn:'การเชื่อมต่อ API', connect_btn:'เชื่อมต่อ', actions_title:'การกระทำ', log_title:'บันทึก',
+    btn_adventure:'ผจญภัย (กำหนดแน่นอน)', btn_move:'เคลื่อนที่', btn_combat:'ต่อสู้',
+    btn_village:'บริหารหมู่บ้าน', btn_continent:'สังเกตทวีป', btn_gather:'เก็บของ',
+    btn_shop:'ร้านค้า', btn_inn:'พักที่โรงแรม', btn_interact:'พูดคุย', btn_learn_skill:'เรียนรู้ทักษะ' },
+  es: { mode_label:'Modo', fever_enter:'Entrar en Fiebre', fever_end:'Terminar Fiebre',
+    api_conn:'Conexión API', connect_btn:'Conectar', actions_title:'Acciones', log_title:'Registro',
+    btn_adventure:'Aventura (determinista)', btn_move:'Mover', btn_combat:'Combatir',
+    btn_village:'Gestionar Aldea', btn_continent:'Observar Continente', btn_gather:'Recolectar',
+    btn_shop:'Tienda', btn_inn:'Descansar en Posada', btn_interact:'Interactuar', btn_learn_skill:'Aprender Habilidad' },
+  nl: { mode_label:'Modus', fever_enter:'Koorts Starten', fever_end:'Koorts Beëindigen',
+    api_conn:'API-verbinding', connect_btn:'Verbinden', actions_title:'Acties', log_title:'Logboek',
+    btn_adventure:'Avontuur (deterministisch)', btn_move:'Verplaatsen', btn_combat:'Vechten',
+    btn_village:'Dorp Beheren', btn_continent:'Continent Observeren', btn_gather:'Verzamelen',
+    btn_shop:'Winkel', btn_inn:'Rusten in Herberg', btn_interact:'Interactie', btn_learn_skill:'Vaardigheid Leren' },
+  vi: { mode_label:'Chế độ', fever_enter:'Bắt Đầu Fever', fever_end:'Kết Thúc Fever',
+    api_conn:'Kết nối API', connect_btn:'Kết nối', actions_title:'Hành động', log_title:'Nhật ký',
+    btn_adventure:'Phiêu lưu (tất định)', btn_move:'Di chuyển', btn_combat:'Chiến đấu',
+    btn_village:'Quản lý Làng', btn_continent:'Quan sát Lục địa', btn_gather:'Thu thập',
+    btn_shop:'Mua sắm', btn_inn:'Nghỉ tại Quán trọ', btn_interact:'Giao lưu', btn_learn_skill:'Học Kỹ năng' },
+  hi: { mode_label:'मोड', fever_enter:'फीवर शुरू करें', fever_end:'फीवर समाप्त करें',
+    api_conn:'API कनेक्शन', connect_btn:'कनेक्ट करें', actions_title:'क्रियाएँ', log_title:'लॉग',
+    btn_adventure:'साहसिक कार्य (नियतात्मक)', btn_move:'चलें', btn_combat:'युद्ध करें',
+    btn_village:'गाँव प्रबंधित करें', btn_continent:'महाद्वीप देखें', btn_gather:'संग्रह करें',
+    btn_shop:'दुकान', btn_inn:'सराय में आराम करें', btn_interact:'बातचीत करें', btn_learn_skill:'कौशल सीखें' },
+  fil: { mode_label:'Mode', fever_enter:'Simulan ang Fever', fever_end:'Tapusin ang Fever',
+    api_conn:'Koneksyon sa API', connect_btn:'Kumonekta', actions_title:'Mga Aksyon', log_title:'Log',
+    btn_adventure:'Pakikipagsapalaran (deterministiko)', btn_move:'Gumalaw', btn_combat:'Lumaban',
+    btn_village:'Pamahalaan ang Nayon', btn_continent:'Obserbahan ang Kontinente', btn_gather:'Mangalap',
+    btn_shop:'Mamili', btn_inn:'Magpahinga sa Bahay-Panuluyan', btn_interact:'Makisalamuha', btn_learn_skill:'Matuto ng Kasanayan' },
+  ar: { mode_label:'الوضع', fever_enter:'بدء الحمّى', fever_end:'إنهاء الحمّى',
+    api_conn:'اتصال API', connect_btn:'اتصال', actions_title:'الإجراءات', log_title:'السجل',
+    btn_adventure:'مغامرة (حتمية)', btn_move:'تحرك', btn_combat:'قاتل',
+    btn_village:'إدارة القرية', btn_continent:'مراقبة القارة', btn_gather:'اجمع',
+    btn_shop:'المتجر', btn_inn:'الراحة في النزل', btn_interact:'تفاعل', btn_learn_skill:'تعلّم مهارة' },
+};
+
+let currentLang = localStorage.getItem('rpg_lang') ||
+  (Object.keys(I18N).includes(navigator.language.slice(0,2)) ? navigator.language.slice(0,2) : 'en');
+
+function populateLangSelect(){
+  const sel = document.getElementById('langSelect');
+  if(!sel || sel.children.length) return;
+  Object.keys(I18N).forEach(code => {
+    const opt = document.createElement('option');
+    opt.value = code;
+    opt.textContent = LANG_NAMES[code] || code;
+    sel.appendChild(opt);
+  });
+}
+populateLangSelect();
+
+function applyLang(lang){
+  currentLang = I18N[lang] ? lang : 'en';
+  localStorage.setItem('rpg_lang', currentLang);
+  const sel = document.getElementById('langSelect');
+  if(sel) sel.value = currentLang;
+  document.documentElement.dir = (currentLang === 'ar') ? 'rtl' : 'ltr';
+  const dict = I18N[currentLang];
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if(dict[key]) el.textContent = dict[key];
+  });
+  const fever = cachedState && cachedState.mode === 'フィーバー時';
+  document.getElementById('leverBtn').textContent = fever ? dict.fever_end : dict.fever_enter;
+}
+applyLang(currentLang);
+
+// ---------------------------------------------------------
+// フィーバー開始通知
+// ---------------------------------------------------------
+function updateNotifyStatusLabel(){
+  const el = document.getElementById('notifyStatus');
+  if(!('Notification' in window)){
+    el.textContent = 'フィーバー開始通知: 非対応ブラウザ';
+    return;
+  }
+  const perm = Notification.permission;
+  el.textContent = 'フィーバー開始通知: ' +
+    (perm === 'granted' ? '有効 ✓' : perm === 'denied' ? '拒否されています' : '未設定');
+}
+
+async function requestNotifyPermission(){
+  if(!('Notification' in window)){
+    log('このブラウザは通知に対応していません', 'warn');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  updateNotifyStatusLabel();
+  if(perm === 'granted'){
+    log('通知を許可しました。フィーバー開始時にお知らせします。', 'good');
+  } else {
+    errorLog('E007');
+  }
+}
+
+function notifyFeverStart(){
+  if(!('Notification' in window) || Notification.permission !== 'granted') return;
+  const body = 'AIが数値を支配する時間です。今すぐ戻って介入しましょう。';
+  // Service Worker経由（バックグラウンドでも届きやすい）を優先し、
+  // 登録が無い/失敗する場合はページ内Notificationにフォールバックする
+  if('serviceWorker' in navigator && navigator.serviceWorker.controller){
+    navigator.serviceWorker.controller.postMessage({ type: 'FEVER_START_NOTIFY', body });
+  } else {
+    try{
+      new Notification('★ フィーバー開始！', { body, icon: './icon-192.png', tag: 'fever-start' });
+    } catch(e){ /* 環境によりページ内生成不可のことがあるが致命的ではない */ }
+  }
+}
+
+// 接続処理の本体。成功/失敗をbooleanで返すだけの低レベル関数
+// （connStatus等のUI更新は呼び出し側で行う。スタート画面・ゲーム画面
+//   どちらからも同じロジックで接続できるようにするための共通化）
+async function attemptConnect(url){
+  API = url.replace(/\/$/, '');
+  try{
+    const resp = await fetch(API + '/api/state', {
+      headers: {"X-Session-Id": SESSION_ID}
+    });
+    const returnedSid = resp.headers.get('X-Session-Id');
+    if(returnedSid && returnedSid !== SESSION_ID){
+      SESSION_ID = returnedSid;
+      localStorage.setItem('rpg_session_id', SESSION_ID);
+    }
+    const data = await resp.json();
+    if(data.success){
+      applyState(data.state);
+      log('APIサーバーに接続しました: ' + API + ' / session=' + SESSION_ID, 'good');
+      appMode = 'online';
+      offlineMode = false;
+      document.getElementById('offlineBanner').style.display = 'none';
+      fetchLanInfo();
+      localStorage.setItem('rpg_last_api_base', API);
+      return true;
+    }
+    errorLog('E001', 'HTTP '+resp.status);
+    return false;
+  } catch(e){
+    errorLog('E002', e.message);
+    return false;
+  }
+}
+
+async function connect(){
+  document.getElementById('connStatus').textContent = '接続確認中...';
+  const url = document.getElementById('apiBase').value;
+  const success = await attemptConnect(url);
+  if(success){
+    document.getElementById('connStatus').textContent =
+      `接続成功 ✓ ${API}（プレイヤーID: ${SESSION_ID.slice(0,16)}…）`;
+  } else {
+    document.getElementById('connStatus').textContent = '接続失敗';
+    offerOfflineFallback();
+  }
+}
+
+// 同じWiFi(LAN)内の他端末から接続できるURLをサーバーに問い合わせて表示する
+async function fetchLanInfo(){
+  try{
+    const resp = await fetch(API + '/api/server_info');
+    const data = await resp.json();
+    if(data.success && data.suggested_url){
+      document.getElementById('lanUrl').textContent = data.suggested_url;
+      document.getElementById('lanInfo').style.display = 'block';
+    }
+  } catch(e){ /* server_info未対応の旧サーバーでも致命的ではないので黙って無視 */ }
+}
+function copyLanUrl(){
+  const url = document.getElementById('lanUrl').textContent;
+  if(!url) return;
+  navigator.clipboard.writeText(url).then(
+    () => log('URLをコピーしました: ' + url, 'good'),
+    () => log('コピーに失敗しました。手動で選択してコピーしてください', 'warn')
+  );
+}
+
+// ---------------------------------------------------------
+// JSONセーブファイルの出力／読込
+// ---------------------------------------------------------
+function triggerDownload(filename, content){
+  const blob = new Blob([content], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function downloadSave(){
+  const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+  if(offlineMode){
+    triggerDownload(`dual-rpg-offline-save-${stamp}.json`, JSON.stringify(offlineState, null, 2));
+    log('オフラインデータをファイルに保存しました', 'good');
+    return;
+  }
+  if(!API){ log('先にAPIへ接続してください', 'warn'); return; }
+  try{
+    const resp = await fetch(API + '/api/export', { headers: {"X-Session-Id": SESSION_ID} });
+    if(!resp.ok){ errorLog('E003', 'HTTP '+resp.status); return; }
+    const text = await resp.text();
+    triggerDownload(`dual-rpg-save-${stamp}.json`, text);
+    log('セーブデータをファイルに保存しました', 'good');
+  } catch(e){ log('エクスポート通信エラー: ' + e.message, 'hot'); }
+}
+
+// 読込前後の比較パネルに表示する簡易サマリを作る
+function summarizeStateForDiff(l0){
+  if(!l0) return '(データなし)';
+  return `Lv.${l0.level}  EXP:${l0.exp}\nGold:${l0.gold}\nHP:${l0.hp}/${l0.max_hp}\n攻撃:${l0.attack} 防御:${l0.defense}\n座標:(${l0.x},${l0.y})`;
+}
+function showSaveDiff(beforeL0, afterL0){
+  document.getElementById('diffBefore').textContent = summarizeStateForDiff(beforeL0);
+  document.getElementById('diffAfter').textContent = summarizeStateForDiff(afterL0);
+  document.getElementById('saveDiffPanel').style.display = 'block';
+}
+
+async function uploadSave(file){
+  if(!file) return;
+  const text = await file.text();
+  await uploadSaveFromText(text);
+}
+
+async function uploadSaveFromText(text){
+  if(offlineMode){
+    const beforeL0 = JSON.parse(JSON.stringify(offlineState.layer0)); // 読込前のスナップショット
+    try{
+      const parsed = JSON.parse(text);
+      // オフライン形式(layer0直下)かサーバー形式(save_version付き)かを判定して読み込む
+      offlineState = parsed.layer0 ? parsed : { layer0: parsed.layer0 || offlineState.layer0 };
+      if(!offlineState.layer0) throw new Error('layer0が見つかりません');
+      saveOfflineState();
+      renderOfflineState();
+      log('オフラインデータをファイルから読み込みました', 'good');
+      showSaveDiff(beforeL0, offlineState.layer0); // 即時反映後、変化を並べて表示
+    } catch(e){ errorLog('E004', e.message); }
+    return;
+  }
+  if(!API){ log('先にAPIへ接続してください', 'warn'); return; }
+  const beforeL0 = cachedState ? JSON.parse(JSON.stringify(cachedState.layer0)) : null;
+  try{
+    const resp = await fetch(API + '/api/import', {
+      method: 'POST',
+      headers: {"Content-Type":"application/json", "X-Session-Id": SESSION_ID},
+      body: text,
+    });
+    const data = await resp.json();
+    if(!data.success){ errorLog('E004', data.error||resp.status); return; }
+    applyState(data.state); // ステータスを即時反映
+    log('セーブデータをファイルから読み込みました', 'good');
+    showSaveDiff(beforeL0, data.state.layer0); // 反映後の値で前後を並列表示
+  } catch(e){ errorLog('E004', e.message); }
+}
+
+function applyState(state){
+  const wasFever = cachedState && cachedState.mode === 'フィーバー時';
+  cachedState = state;
+  const fever = state.mode === 'フィーバー時';
+  document.body.classList.toggle('fever', fever);
+  document.getElementById('modeValue').textContent =
+    currentLang === 'en' ? (fever ? 'Fever Mode' : 'Normal Mode') : state.mode;
+  document.getElementById('leverBtn').textContent =
+    fever ? I18N[currentLang].fever_end : I18N[currentLang].fever_enter;
+
+  // 通常時→フィーバー時に切り替わった瞬間だけ通知を発火する
+  if(fever && !wasFever){
+    notifyFeverStart(); sfxFeverStart();
+  }
+
+  const l0 = state.layer0;
+  document.getElementById('hpVal').textContent = l0.hp;
+  document.getElementById('hpText').textContent = l0.hp + '/' + l0.max_hp;
+  document.getElementById('hpBar').style.width = (100*l0.hp/l0.max_hp) + '%';
+
+  document.getElementById('gasRow').style.display = fever ? 'flex' : 'none';
+  if(state.fever){
+    document.getElementById('gasVal').textContent = Math.round(state.fever.remaining);
+    document.getElementById('gasBar').style.width = (100*state.fever.remaining/state.fever.capacity) + '%';
+  }
+
+  document.getElementById('lv').textContent = l0.level;
+  document.getElementById('exp').textContent = l0.exp;
+  document.getElementById('gold').textContent = l0.gold;
+  document.getElementById('atk').textContent = l0.attack;
+  document.getElementById('def').textContent = l0.defense;
+  document.getElementById('pos').textContent = l0.x + ',' + l0.y;
+
+  document.getElementById('statTitle').textContent = fever
+      ? 'AI Chaos Output（即興）' : 'Player Stats（決定論・サーバー計算）';
+  document.getElementById('statSub').textContent = (fever && state.fever)
+      ? `残り${state.fever.time_limit - state.fever.elapsed}ターン` : '';
+
+  document.getElementById('actionsNormal').style.display = fever ? 'none' : 'flex';
+  document.getElementById('actionsFever').style.display = fever ? 'flex' : 'none';
+
+  const k = state.kingdom;
+  document.getElementById('kPop').textContent = k.population;
+  document.getElementById('kTreasury').textContent = k.treasury;
+  document.getElementById('kResearch').textContent = k.research_points;
+  document.getElementById('kWar').textContent = k.at_war ? '戦争中' : '平時';
+  document.getElementById('vYield').textContent = state.villages.length ? state.villages[0].stored_yield : '-';
+  document.getElementById('cGravity').textContent = state.continent.gravity_constant.toFixed(2);
+  if(state.resource_node){
+    document.getElementById('rnWarehouse').textContent =
+      state.resource_node.warehouse + '/' + state.resource_node.warehouse_capacity;
+    document.getElementById('rnDurability').textContent = state.resource_node.tool_durability;
+  }
+  renderHeroines(state);
+  renderSkills(state);
+  renderFormation(state);
+}
+
+function renderHeroines(state){
+  if(!state.heroines || !state.heroines.length) return;
+  if(selectedHeroineIdx >= state.heroines.length) selectedHeroineIdx = 0;
+  const row = document.getElementById('heroineChips');
+  row.innerHTML = '';
+  state.heroines.forEach((h, i) => {
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (i === selectedHeroineIdx ? ' selected' : '');
+    chip.innerHTML = h.name + `<span class="sub">${h.affection}</span>`;
+    chip.onclick = () => { selectedHeroineIdx = i; renderHeroines(cachedState); };
+    row.appendChild(chip);
+  });
+  const h = state.heroines[selectedHeroineIdx];
+  document.getElementById('heroineSub').textContent = h.name;
+  document.getElementById('affVal').textContent = h.affection + '/100';
+  document.getElementById('affBar').style.width = h.affection + '%';
+  document.getElementById('hMemorial').textContent =
+    'メモリアル: ' + (h.memorial_flags.length ? h.memorial_flags.join('、') : 'なし');
+}
+
+function renderSkills(state){
+  if(!state.skills) return;
+  const row = document.getElementById('skillChips');
+  row.innerHTML = '';
+  Object.entries(state.skills).forEach(([name, s]) => {
+    const chip = document.createElement('button');
+    const unmet = (s.prereq || []).some(p => !(state.skills[p] && state.skills[p].learned));
+    chip.className = 'chip' + (s.learned ? ' selected' : '');
+    chip.style.opacity = (!s.learned && unmet) ? '0.45' : '1';
+    chip.textContent = name + (s.learned ? ' ✓' : '');
+    chip.title = s.prereq && s.prereq.length ? '前提: ' + s.prereq.join('、') : '前提なし';
+    chip.onclick = () => {
+      if(cachedState && cachedState.mode === 'フィーバー時') skillFusionAction(name);
+      else learnSkillAction(name);
+    };
+    row.appendChild(chip);
+  });
+}
+
+function renderFormation(state){
+  if(!state.mercenaries) return;
+  const row = document.getElementById('mercChips');
+  row.innerHTML = '';
+  state.mercenaries.forEach(m => {
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (m.name === selectedMercName ? ' selected' : '');
+    chip.innerHTML = m.name + `<span class="sub">${m.slot || '未配置'}</span>`;
+    chip.onclick = () => { selectedMercName = (selectedMercName === m.name ? null : m.name); renderFormation(cachedState); };
+    row.appendChild(chip);
+  });
+
+  const slots = document.getElementById('slotButtons');
+  slots.innerHTML = '';
+  const slotNames = ['前衛', '中衛', '後衛'];
+  slotNames.forEach(slot => {
+    const occupant = state.mercenaries.find(m => m.slot === slot);
+    const btn = document.createElement('button');
+    btn.className = 'slot-btn' + (occupant ? ' occupied' : '') +
+      (occupant && occupant.name === selectedMercName ? ' mine' : '');
+    btn.textContent = slot + (occupant ? '\n' + occupant.name : '');
+    btn.style.whiteSpace = 'pre-line';
+    btn.onclick = () => assignFormationAction(slot);
+    slots.appendChild(btn);
+  });
+  document.getElementById('formationNote').textContent = selectedMercName
+    ? `${selectedMercName} を配置するスロットをタップ` : '傭兵を選んでからスロットをタップ';
+}
+
+function pushLogs(data){
+  if(!data) return;
+  // サーバー側ログの末尾（今回追加された分）だけ拾って表示に反映
+  const logs = data.state.logs || [];
+  if(logs.length) log(logs[logs.length-1]);
+}
+
+// --- 通常時アクション ---
+async function normalAction(){
+  if(offlineMode){ offlineAdventure(); return; }
+  const d = await call('/api/normal/action', {gold_gain: 10, exp_gain: 8});
+  pushLogs(d);
+}
+async function moveAction(){
+  if(offlineMode){ offlineMove(); return; }
+  const dx = Math.floor(Math.random()*10)-5, dy = Math.floor(Math.random()*10)-5;
+  const d = await call('/api/normal/move', {dx, dy});
+  if(d) log('[通常/探索] ' + d.move_result.log);
+}
+async function combatAction(){
+  if(offlineMode){ offlineCombat(); return; }
+  const d = await call('/api/normal/combat', {enemy_name:'ゴブリン', element:'wind'});
+  if(d){
+    log('[通常/戦闘] ' + d.combat_result.log);
+    if(d.defeated) log('敵を撃破！', 'good');
+  }
+}
+async function villageAction(){
+  if(offlineMode){ errorLog('E005', '村運営'); return; }
+  const d = await call('/api/normal/village_turn', {village_index: 0});
+  if(d) log(d.result.log);
+}
+async function continentAction(){
+  if(offlineMode){ errorLog('E005', '大陸観測'); return; }
+  const d = await call('/api/normal/continent_turn', {});
+  if(d) log(d.result.log);
+}
+
+// --- フィーバー制御 ---
+async function toggleFever(){
+  if(offlineMode){ offlineToggleFever(); return; }
+  if(!cachedState){ log('先にAPIへ接続してください', 'warn'); return; }
+  const fever = cachedState.mode === 'フィーバー時';
+  if(!fever){
+    const d = await call('/api/fever/start', {capacity: 30, time_limit: 3});
+    if(d){ log('★ フィーバー開始！', 'warn'); localStorage.setItem('rpg_ever_fever', '1'); }
+  } else {
+    // 明示的な終了APIはないため、Gasを枯渇させて自動終了させる（サーバー側ルールに準拠）
+    log('サーバー側はGas枯渇/ターン上限でのみ自動終了します。アクションを続けてください。', 'warn');
+  }
+}
+async function feverAction(){
+  if(offlineMode){ offlineFeverAction(); return; }
+  const d = await call('/api/fever/action', {mana_cost: 10, result: {gold: 200}});
+  if(d) log('[フィーバー/AI] ' + d.state.logs[d.state.logs.length-1]);
+}
+async function teleportAction(){
+  if(offlineMode){ offlineTeleportAction(); return; }
+  const d = await call('/api/fever/teleport', {});
+  if(d) log('[フィーバー/探索] ' + d.teleport_result.log,
+            d.teleport_result.clamped ? 'warn' : 'hot');
+}
+async function feverGovernAction(){
+  if(offlineMode){ errorLog('E005', '統治'); return; }
+  const d = await call('/api/fever/govern', {action: 'population_surge'});
+  if(d) log('[フィーバー/統治] ' + d.result.log, 'hot');
+}
+async function feverContinentAction(){
+  if(offlineMode){ errorLog('E005', '大陸法則改変'); return; }
+  const d = await call('/api/fever/continent', {action: 'gravity'});
+  if(d) log('[フィーバー/大陸] ' + d.result.log,
+            d.result.log.includes('クランプ') ? 'warn' : 'hot');
+}
+async function gatherAction(){
+  if(offlineMode){ offlineGather(); return; }
+  const d = await call('/api/normal/gather', {});
+  if(d) log('[通常/一次産業] ' + d.result.log);
+}
+async function shopBuyAction(){
+  if(offlineMode){ offlineShopBuy(); return; }
+  const d = await call('/api/normal/shop_buy', {item_name: '鉄の剣'});
+  if(d) log('[通常/店] ' + d.result.log, d.result.success ? 'good' : 'warn');
+}
+async function innStayAction(){
+  if(offlineMode){ offlineInnStay(); return; }
+  const d = await call('/api/normal/inn_stay', {cost: 10});
+  if(d) log('[通常/宿] ' + d.result.log, d.result.success ? 'good' : 'warn');
+}
+async function massHarvestAction(){
+  if(offlineMode){ offlineMassHarvest(); return; }
+  const d = await call('/api/fever/mass_harvest', {});
+  if(d) log('[フィーバー/一次産業] ' + d.result.log,
+            d.result.log.includes('破棄') || d.result.log.includes('腐敗') ? 'warn' : 'hot');
+}
+async function blackMarketAction(){
+  if(offlineMode){ offlineBlackMarket(); return; }
+  // わざと間に合わないコード・反応時間で送信（決済プロトコルの厳格さを体感するデモ）
+  const d = await call('/api/fever/black_market', {input_code: '000', reaction_ms: 5000});
+  if(d) log('[フィーバー/闇市] ' + d.result.log, d.result.success ? 'hot' : 'warn');
+}
+async function interactAction(){
+  if(offlineMode){ offlineInteract(selectedHeroineIdx); return; }
+  const d = await call('/api/normal/interact', {heroine_index: selectedHeroineIdx});
+  if(d) log('[通常/関係性] ' + d.result.log, d.result.log.includes('メモリアル') ? 'good' : undefined);
+}
+async function learnSkillAction(skillName){
+  if(offlineMode){
+    let target = skillName;
+    if(!target){
+      const order = Object.keys(offlineState.skills);
+      target = order.find(n => !offlineState.skills[n].learned) || order[0];
+    }
+    offlineLearnSkill(target);
+    return;
+  }
+  // チップをタップした場合はそのスキル名、ボタンからは未取得を自動選択
+  let target = skillName;
+  if(!target){
+    const order = Object.keys((cachedState && cachedState.skills) || {'素振り':1,'斬撃強化':1,'奥義・断':1});
+    target = order.find(n => !cachedState.skills[n].learned) || order[0];
+  }
+  const d = await call('/api/normal/learn_skill', {skill_name: target});
+  if(d) log('[通常/スキル] ' + d.result.log, d.result.success === false ? 'warn' : 'good');
+}
+async function assignFormationAction(slot){
+  if(offlineMode){ offlineAssignFormation(slot || '前衛'); return; }
+  // スロットボタンから呼ばれた場合は選択中の傭兵を、未選択なら何もしない
+  let name = selectedMercName;
+  if(!name && cachedState && cachedState.mercenaries){
+    const unplaced = cachedState.mercenaries.find(m => !m.slot);
+    name = unplaced ? unplaced.name : cachedState.mercenaries[0].name;
+  }
+  if(!name){ log('先に配置する傭兵をタップで選択してください', 'warn'); return; }
+  const d = await call('/api/normal/assign_formation', {name, slot: slot || '前衛'});
+  if(d){
+    log('[通常/隊列] ' + d.result.log, d.result.success === false ? 'warn' : 'good');
+    if(d.result.success !== false) selectedMercName = null;
+  }
+}
+async function affectionSurgeAction(){
+  if(offlineMode){ offlineAffectionSurge(selectedHeroineIdx); return; }
+  const d = await call('/api/fever/affection_surge', {heroine_index: selectedHeroineIdx});
+  if(d) log('[フィーバー/関係性] ' + d.result.log,
+            d.result.log.includes('クランプ') ? 'warn' : 'hot');
+}
+async function skillFusionAction(skillName){
+  if(offlineMode){ offlineSkillFusion(skillName || '奥義・断'); return; }
+  const target = skillName || '奥義・断';
+  const d = await call('/api/fever/skill_fusion', {skill_name: target});
+  if(d) log('[フィーバー/スキル] ' + d.result.log, d.result.log.includes('拒否') ? 'warn' : 'hot');
+}
+async function massSummonAction(){
+  if(offlineMode){ offlineMassSummon(); return; }
+  const d = await call('/api/fever/mass_summon', {});
+  if(d) log('[フィーバー/隊列] ' + d.result.log,
+            d.result.log.includes('補欠') ? 'warn' : 'hot');
+}
+
+// --- フィーバー時の複数対象一括操作 ---
+// ヒロイン全員・全スキルにまとめてAI介入をかける。
+// ターン消費(Gasタンク)は1回のAPI呼び出しごとに発生するため、
+// 対象が多いほどフィーバーの残り時間を早く消費する点に注意。
+async function affectionSurgeAllAction(){
+  if(!cachedState || !cachedState.heroines){ return; }
+  log(`[一括] 全${cachedState.heroines.length}人のヒロインに愛情急増(AI)を順次実行`, 'warn');
+  for(let i=0; i<cachedState.heroines.length; i++){
+    if(!cachedState || cachedState.mode !== 'フィーバー時'){
+      log('フィーバーが途中で終了したため一括操作を中断', 'warn');
+      break;
+    }
+    if(offlineMode){ offlineAffectionSurge(i); continue; }
+    const d = await call('/api/fever/affection_surge', {heroine_index: i});
+    if(d) log(`[フィーバー/関係性#${i+1}] ` + d.result.log,
+              d.result.log.includes('クランプ') ? 'warn' : 'hot');
+    else break;
+  }
+}
+
+async function skillFusionAllAction(){
+  if(!cachedState || !cachedState.skills){ return; }
+  const names = Object.keys(cachedState.skills);
+  log(`[一括] 全${names.length}スキルにAI即興融合を順次実行`, 'warn');
+  for(const name of names){
+    if(!cachedState || cachedState.mode !== 'フィーバー時'){
+      log('フィーバーが途中で終了したため一括操作を中断', 'warn');
+      break;
+    }
+    if(offlineMode){ offlineSkillFusion(name); continue; }
+    const d = await call('/api/fever/skill_fusion', {skill_name: name});
+    if(d) log(`[フィーバー/スキル:${name}] ` + d.result.log, d.result.log.includes('拒否') ? 'warn' : 'hot');
+    else break;
+  }
+}
+
+log('API未接続。上の「接続」ボタンでバックエンド(api_server.py)に繋いでください。');
+updateNotifyStatusLabel();
+
+// PWA対応：Service Workerを登録（file://直開きでは動作しないため、
+// http(s)経由で配信されている場合のみ登録を試みる）
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then(() => log('オフライン対応（Service Worker）を有効化しました', 'good'))
+      .catch(e => errorLog('E008', e.message));
+  });
+}
+
+// 起動時オートコネクト：スタートメニュー表示中にバックグラウンドで試行する
+tryAutoConnect();
+</script>
+</body>
+</html>
